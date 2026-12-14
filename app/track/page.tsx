@@ -43,7 +43,7 @@ function TrackInner() {
               <span className={"status " + order.status}>{STATUS_LABELS[order.status]}</span>
             </div>
             <p style={{ color: "var(--muted)" }}>
-              {order.type === "delivery" ? "🛵 توصيل إلى: " + order.address : "🏪 استلام من الفرع"} · {order.customer_name} · {order.customer_phone}
+              {order.type === "delivery" ? "🛵 توصيل إلى: " + order.address : "🏪 استلام من الفرع"} · {order.customer_name} · <span dir="ltr">{order.customer_phone}</span>
             </p>
             {order.status === "cancelled" ? (
               <div className="err">تم إلغاء هذا الطلب. تواصل مع المطعم لأي استفسار.</div>

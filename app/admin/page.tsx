@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Header from "../Header";
+import { sanitizePhoneInput } from "@/lib/phone";
 import { supabaseConfigured } from "@/lib/supabase";
 import {
   deleteCategory, deleteItem, deleteZone, getCategories, getItems, getOrders,
@@ -297,7 +298,7 @@ function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: 
         placeholder="مثال: 🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • اطلب الآن" />
       <div className="note" style={{ marginTop: 6 }}>يظهر متحركًا أعلى موقع العميل. اتركه فارغًا لإخفائه.</div>
       <label>جوال المطعم</label>
-      <input value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} dir="ltr" style={{ textAlign: "right" }} />
+      <input value={s.phone} onChange={(e) => setS({ ...s, phone: sanitizePhoneInput(e.target.value) })} placeholder="+966 5x xxx xxxx أو رقم بلدك" inputMode="tel" autoComplete="tel" maxLength={20} dir="ltr" style={{ textAlign: "right" }} />
       <label>العنوان</label>
       <input value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} />
       <label className="check"><input type="checkbox" checked={s.is_open} onChange={(e) => setS({ ...s, is_open: e.target.checked })} /> المطعم يستقبل طلبات الآن</label>

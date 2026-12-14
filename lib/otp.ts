@@ -1,3 +1,4 @@
+import { normalizePhone } from "./phone";
 import { demoOtp, supabase, supabaseConfigured } from "./supabase";
 
 /**
@@ -17,10 +18,10 @@ export function verifiedPhone(): string | null {
 export function markVerified(phone: string) { localStorage.setItem(KEY, phone); }
 
 function toE164(phone: string): string {
-  const d = phone.replace(/\D/g, "");
-  if (d.startsWith("966")) return "+" + d;
-  if (d.startsWith("0")) return "+966" + d.slice(1);
-  return "+" + d;
+  // Any country: international numbers already carry their country code.
+  // A purely local number has no country code to add, so it is passed
+  // as-is (demo mode works; a real SMS provider needs the +country form).
+  return normalizePhone(phone);
 }
 
 let demoCode = "";

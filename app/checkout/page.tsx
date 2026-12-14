@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import Header from "../Header";
 import { lineTotal, useCart } from "@/lib/cart";
 import { sendOtp, verifiedPhone, verifyOtp } from "@/lib/otp";
+import { isValidPhone, normalizePhone, sanitizePhoneInput, toLatinDigits } from "@/lib/phone";
 import { createOrder, getZones } from "@/lib/store";
 import type { DeliveryZone, OrderType } from "@/lib/types";
 
@@ -40,7 +41,7 @@ export default function CheckoutPage() {
   const validate = (): string => {
     if (cart.lines.length === 0) return "السلة فارغة";
     if (!name.trim()) return "اكتب الاسم";
-    if (!/^0?5\d{8}$/.test(phone.replace(/\s/g, ""))) return "اكتب رقم جوال سعودي صحيح (05xxxxxxxx)";
+    if (!isValidPhone(phone)) return "اكتب رقم جوال صحيح بصيغة دولية (+رمز الدولة) أو رقمك المحلي";
     if (type === "delivery") {
       if (!zone) return "اختر منطقة التوصيل";
       if (!address.trim()) return "اكتب عنوان التوصيل";
@@ -53,7 +54,7 @@ export default function CheckoutPage() {
     setBusy(true); setError("");
     try {
       const order = await createOrder({
-        type, customer_name: name.trim(), customer_phone: phone.trim(),
+        type, customer_name: name.trim(), customer_phone: normalizePhone(phone),
         address: type === "delivery" ? address.trim() : "",
         zone_id: type === "delivery" ? zoneId : null,
         lines: cart.lines, subtotal: cart.subtotal, delivery_fee: fee, total,
@@ -72,10 +73,10 @@ export default function CheckoutPage() {
     const v = validate();
     if (v) return setError(v);
     setError("");
-    if (verifiedPhone() === phone.trim()) return placeOrder();
+    if (verifiedPhone() === normalizePhone(phone)) return placeOrder();
     setBusy(true);
     try {
-      const r = await sendOtp(phone.trim());
+      const r = await sendOtp(normalizePhone(phone));
       setDemoCode(r.demoCode ?? "");
       setOtpStep(true);
     } catch { setError("تعذر إرسال كود التحقق، تأكد من الرقم وحاول مرة أخرى"); }
@@ -84,7 +85,7 @@ export default function CheckoutPage() {
 
   const confirmCode = async () => {
     setBusy(true); setError("");
-    const ok = await verifyOtp(phone.trim(), code.trim());
+    const ok = await verifyOtp(normalizePhone(phone), code.trim());
     setBusy(false);
     if (!ok) return setError("الكود غير صحيح، تأكد وحاول مرة أخرى");
     setOtpStep(false);
@@ -129,8 +130,8 @@ export default function CheckoutPage() {
               <label>الاسم</label>
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" autoComplete="name" />
               <label>رقم الجوال</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))))} placeholder="05xxxxxxxx" inputMode="tel" autoComplete="tel" maxLength={13} dir="ltr" style={{ textAlign: "right" }} />
-              {alreadyVerified && verifiedPhone() === phone.trim()
+              <input value={phone} onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))} placeholder="+966 5x xxx xxxx أو رقم بلدك" inputMode="tel" autoComplete="tel" maxLength={20} dir="ltr" style={{ textAlign: "right" }} />
+              {alreadyVerified && verifiedPhone() === normalizePhone(phone)
                 ? <div className="okbox" style={{ marginTop: 10 }}>رقمك موثّق من قبل، اطلب مباشرة بدون كود ✅</div>
                 : <div className="note" style={{ marginTop: 10 }}>أول مرة فقط: سيصلك كود تحقق على جوالك، وبعدها تطلب مباشرة.</div>}
               {type === "delivery" && <>
@@ -168,7 +169,7 @@ export default function CheckoutPage() {
             <p style={{ color: "var(--muted)" }}>أرسلنا كودًا إلى {phone}. أدخله لتأكيد رقمك أول مرة فقط.</p>
             {demoCode && <div className="note">وضع التجربة: كودك هو <b dir="ltr">{demoCode}</b> (في النسخة الحقيقية يوصل SMS)</div>}
             <label>الكود</label>
-            <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9٠-٩]/g, "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))))} autoComplete="one-time-code" maxLength={6} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
+            <input value={code} onChange={(e) => setCode(toLatinDigits(e.target.value).replace(/\D/g, ""))} autoComplete="one-time-code" maxLength={6} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
             {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
             <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={busy} onClick={confirmCode}>تحقق وأكمل الطلب</button>
             <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => setOtpStep(false)}>رجوع</button>
