@@ -40,21 +40,14 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (sessionStorage.getItem("ros_admin") === "1") setAuthed(true);
-    else if (supabaseConfigured) fetch("/api/admin/login").then((r) => r.json()).then((d) => d.ok && setAuthed(true)).catch(() => {});
+    fetch("/api/admin/login").then((r) => r.json()).then((d) => d.ok && setAuthed(true)).catch(() => {});
   }, []);
   useEffect(() => { if (authed) { reload(); return subscribeOrders(reload); } }, [authed, reload]);
 
   const login = async () => {
     setLoginError("");
-    if (supabaseConfigured) {
-      const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-      if (!r.ok) return setLoginError("كلمة المرور غير صحيحة");
-    } else {
-      const pin = localStorage.getItem("ros_admin_pin") ?? "1234";
-      if (password !== pin) return setLoginError("كلمة المرور غير صحيحة (التجريبية 1234)");
-    }
-    sessionStorage.setItem("ros_admin", "1");
+    const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+    if (!r.ok) return setLoginError("كلمة المرور غير صحيحة");
     setAuthed(true);
   };
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3000); };
@@ -65,12 +58,13 @@ export default function AdminPage() {
       <main className="wrap">
         <section className="panel" style={{ maxWidth: 440, margin: "48px auto" }}>
           <h2>لوحة صاحب المطعم</h2>
-          <p style={{ color: "var(--muted)" }}>أدخل كلمة المرور للمتابعة.{!supabaseConfigured && " (وضع التجربة: 1234)"}</p>
+          <p style={{ color: "var(--muted)" }}>أدخل كلمة المرور للمتابعة.</p>
           <label>كلمة المرور</label>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && login()} />
           {loginError && <div className="err" style={{ marginTop: 12 }}>{loginError}</div>}
           <button className="btn" style={{ width: "100%", marginTop: 16 }} onClick={login}>دخول</button>
+          <p style={{ textAlign: "center", marginTop: 14 }}><a href="/cashier" style={{ color: "var(--brand)" }}>لوحة الكاشير ←</a></p>
         </section>
       </main>
     </>
@@ -85,7 +79,8 @@ export default function AdminPage() {
       <main className="wrap">
         <div className="row between" style={{ marginTop: 24 }}>
           <h1 style={{ margin: 0 }}>لوحة المطعم</h1>
-          <button className="btn ghost small" onClick={() => { sessionStorage.removeItem("ros_admin"); setAuthed(false); }}>خروج</button>
+          <span className="row"><a href="/cashier" className="btn ghost small">🧾 الكاشير</a>
+          <button className="btn ghost small" onClick={async () => { await fetch("/api/admin/login", { method: "DELETE" }).catch(() => {}); setAuthed(false); }}>خروج</button></span>
         </div>
         <div className="stat-grid">
           <div className="stat"><b>{orders.filter((o) => o.status === "new").length}</b>طلبات جديدة</div>

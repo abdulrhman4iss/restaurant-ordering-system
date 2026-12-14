@@ -24,7 +24,7 @@ export default function Header() {
   const announcement = s?.announcement?.trim();
   return (
     <header className="top">
-      {announcement && pathname !== "/admin" && (
+      {announcement && pathname !== "/admin" && pathname !== "/cashier" && (
         <div className="marquee" role="note" aria-label={announcement}>
           <div className="marquee-track">
             <span dir="rtl">{announcement}</span>
