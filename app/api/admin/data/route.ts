@@ -236,7 +236,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const m = e instanceof Error ? e.message : "";
     if (/^[\u0600-\u06FF]/.test(m)) return bad(m, 400);
-    console.error("data gateway error:", m);
+    console.error("data gateway error:", JSON.stringify(e));
     return bad("حدث خطأ في الخادم، حاول مرة أخرى", 500);
   }
 }
