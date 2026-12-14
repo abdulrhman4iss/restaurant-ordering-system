@@ -16,7 +16,8 @@ function TrackInner() {
   useEffect(() => {
     const load = async () => {
       if (id) setOrder(await getOrder(id));
-      const ids: string[] = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
+      let ids: string[] = [];
+      try { ids = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]"); } catch { ids = []; }
       const orders = (await Promise.all(ids.slice(0, 20).map(getOrder))).filter(Boolean) as Order[];
       setMine(orders);
       setLoaded(true);
@@ -33,7 +34,8 @@ function TrackInner() {
       <Header />
       <main className="wrap">
         <h1 style={{ marginTop: 26 }}>تتبع الطلب</h1>
-        {id && loaded && !order && <div className="empty">لم نجد هذا الطلب</div>}
+        {!loaded && <div className="empty"><span className="spin" /> جاري تحميل طلبك…</div>}
+        {id && loaded && !order && <div className="empty">لم نجد هذا الطلب، تأكد من الرابط أو اطلب من جديد.<br /><br /><Link href="/" className="btn">تصفح المنيو</Link></div>}
         {order && (
           <section className="panel">
             <div className="row between">
@@ -70,7 +72,8 @@ function TrackInner() {
         )}
         <section className="panel">
           <h2>طلباتي على هذا الجهاز</h2>
-          {mine.length === 0 ? <p style={{ color: "var(--muted)" }}>لا توجد طلبات بعد. <Link href="/" style={{ color: "var(--brand)", fontWeight: 700 }}>اطلب الآن</Link></p>
+          {!loaded ? <p style={{ color: "var(--muted)" }}><span className="spin" /> جاري التحميل…</p>
+            : mine.length === 0 ? <p style={{ color: "var(--muted)" }}>لا توجد طلبات بعد. <Link href="/" style={{ color: "var(--brand)", fontWeight: 700 }}>اطلب الآن</Link></p>
             : mine.map((o) => (
               <Link key={o.id} href={`/track?id=${o.id}`} className="line-item" style={{ display: "flex" }}>
                 <span style={{ flex: 1 }}><b>{o.code}</b> · {o.total} ر.س</span>

@@ -24,8 +24,11 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [alreadyVerified, setAlreadyVerified] = useState(false);
 
+  const [zonesLoading, setZonesLoading] = useState(true);
   useEffect(() => {
-    getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); });
+    getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); })
+      .catch(() => setError("تعذّر تحميل مناطق التوصيل"))
+      .finally(() => setZonesLoading(false));
     const v = verifiedPhone();
     if (v) { setPhone(v); setAlreadyVerified(true); }
   }, []);
@@ -108,8 +111,8 @@ export default function CheckoutPage() {
                     {l.note && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.note}</div>}
                   </div>
                   <span className="qty">
-                    <button onClick={() => cart.setQty(i, l.qty - 1)}>−</button><b>{l.qty}</b>
-                    <button onClick={() => cart.setQty(i, l.qty + 1)}>+</button>
+                    <button onClick={() => cart.setQty(i, l.qty - 1)} aria-label="إنقاص الكمية">−</button><b>{l.qty}</b>
+                    <button onClick={() => cart.setQty(i, l.qty + 1)} aria-label="زيادة الكمية">+</button>
                   </span>
                   <b style={{ minWidth: 70, textAlign: "left" }}>{lineTotal(l)} ر.س</b>
                   <button className="btn ghost small" onClick={() => cart.remove(i)}>حذف</button>
@@ -124,22 +127,24 @@ export default function CheckoutPage() {
                 <button className={type === "pickup" ? "on" : ""} onClick={() => setType("pickup")}>🏪 استلام من الفرع</button>
               </div>
               <label>الاسم</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" />
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" autoComplete="name" />
               <label>رقم الجوال</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05xxxxxxxx" inputMode="tel" dir="ltr" style={{ textAlign: "right" }} />
+              <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))))} placeholder="05xxxxxxxx" inputMode="tel" autoComplete="tel" maxLength={13} dir="ltr" style={{ textAlign: "right" }} />
               {alreadyVerified && verifiedPhone() === phone.trim()
                 ? <div className="okbox" style={{ marginTop: 10 }}>رقمك موثّق من قبل، اطلب مباشرة بدون كود ✅</div>
-                : <div className="note" style={{ marginTop: 10 }}>أول مرة فقط: بيوصلك كود تحقق على جوالك، وبعدها تطلب مباشرة.</div>}
+                : <div className="note" style={{ marginTop: 10 }}>أول مرة فقط: سيصلك كود تحقق على جوالك، وبعدها تطلب مباشرة.</div>}
               {type === "delivery" && <>
                 <label>منطقة التوصيل</label>
-                <select value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+                {zonesLoading ? <div className="note"><span className="spin" /> جاري تحميل مناطق التوصيل…</div>
+                : zones.length === 0 ? <div className="err">لا توجد مناطق توصيل متاحة حاليًا، جرّب الاستلام من الفرع.</div>
+                : <select value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
                   {zones.map((z) => <option key={z.id} value={z.id}>{z.name} — رسوم {z.fee} ر.س · حد أدنى {z.min_order} ر.س</option>)}
-                </select>
+                </select>}
                 <label>العنوان بالتفصيل</label>
                 <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، رقم المبنى، علامة مميزة" rows={2} />
               </>}
               <label>الدفع</label>
-              <div className="note">💵 كاش عند {type === "delivery" ? "الاستلام" : "الاستلام من الفرع"}</div>
+              <div className="note">💵 الدفع كاش {type === "delivery" ? "عند استلام الطلب" : "عند الاستلام من الفرع"}</div>
             </section>
 
             <section className="panel">
@@ -148,7 +153,7 @@ export default function CheckoutPage() {
               <div className="total-row big"><span>الإجمالي</span><span>{total} ر.س</span></div>
               {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
               <button className="btn" style={{ width: "100%", marginTop: 16, fontSize: 17 }} disabled={busy} onClick={submit}>
-                {busy ? "جاري الإرسال…" : "تأكيد الطلب"}
+                {busy ? <><span className="spin" /> جاري الإرسال…</> : "تأكيد الطلب"}
               </button>
             </section>
           </>
@@ -158,12 +163,12 @@ export default function CheckoutPage() {
 
       {otpStep && (
         <div className="modal-bg">
-          <div className="modal">
+          <div className="modal" role="dialog" aria-modal="true" aria-label="كود التحقق">
             <h2 style={{ marginTop: 0 }}>كود التحقق</h2>
             <p style={{ color: "var(--muted)" }}>أرسلنا كودًا إلى {phone}. أدخله لتأكيد رقمك أول مرة فقط.</p>
             {demoCode && <div className="note">وضع التجربة: كودك هو <b dir="ltr">{demoCode}</b> (في النسخة الحقيقية يوصل SMS)</div>}
             <label>الكود</label>
-            <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
+            <input value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9٠-٩]/g, "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))))} autoComplete="one-time-code" maxLength={6} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
             {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
             <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={busy} onClick={confirmCode}>تحقق وأكمل الطلب</button>
             <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => setOtpStep(false)}>رجوع</button>

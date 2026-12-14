@@ -30,10 +30,12 @@ export default function AdminPage() {
   const [zones, setZones] = useState<DeliveryZone[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
     const [o, c, i, z, s] = await Promise.all([getOrders(), getCategories(), getItems(), getZones(), getSettings()]);
     setOrders(o); setCats(c); setItems(i); setZones(z); setSettings(s);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -62,7 +64,7 @@ export default function AdminPage() {
       <main className="wrap">
         <section className="panel" style={{ maxWidth: 440, margin: "48px auto" }}>
           <h2>لوحة صاحب المطعم</h2>
-          <p style={{ color: "var(--muted)" }}>ادخل كلمة المرور للمتابعة.{!supabaseConfigured && " (وضع التجربة: 1234)"}</p>
+          <p style={{ color: "var(--muted)" }}>أدخل كلمة المرور للمتابعة.{!supabaseConfigured && " (وضع التجربة: 1234)"}</p>
           <label>كلمة المرور</label>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && login()} />
@@ -97,6 +99,7 @@ export default function AdminPage() {
           ))}
         </nav>
 
+        {loading ? <div className="empty"><span className="spin" /> جاري تحميل بيانات المطعم…</div> : <>
         {(tab === "orders" || tab === "kitchen") && (
           <OrdersTab orders={tab === "kitchen" ? orders.filter((o) => ["new", "preparing", "ready"].includes(o.status)) : orders}
             kitchen={tab === "kitchen"} reload={reload} />
@@ -104,6 +107,7 @@ export default function AdminPage() {
         {tab === "menu" && <MenuTab cats={cats} items={items} reload={reload} flash={flash} />}
         {tab === "zones" && <ZonesTab zones={zones} reload={reload} flash={flash} />}
         {tab === "settings" && settings && <SettingsTab settings={settings} reload={reload} flash={flash} />}
+        </>}
       </main>
       <footer>© issa</footer>
     </>
@@ -142,7 +146,7 @@ function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: bool
   );
   return kitchen
     ? <div className="kitchen">{orders.map(card)}</div>
-    : <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))" }}>{orders.map(card)}</div>;
+    : <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(min(320px,100%),1fr))" }}>{orders.map(card)}</div>;
 }
 
 function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: MenuItem[]; reload: () => void; flash: (m: string) => void }) {
@@ -174,8 +178,8 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
       <section className="panel">
         <div className="row between"><h2>الأطباق</h2>
           <button className="btn small" onClick={() => setForm(blank())}>+ طبق يدوي</button></div>
-        <table><thead><tr><th>الطبق</th><th>القسم</th><th>السعر</th><th>متاح</th><th></th></tr></thead>
-          <tbody>{items.map((i) => (
+        <div className="table-wrap"><table><thead><tr><th>الطبق</th><th>القسم</th><th>السعر</th><th>متاح</th><th></th></tr></thead>
+          <tbody>{items.length === 0 && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>لا أطباق بعد — أضف أول طبق من زر «+ طبق يدوي» أو الإضافة الجماعية.</td></tr>}{items.map((i) => (
             <tr key={i.id}>
               <td><b>{i.name}</b></td>
               <td>{cats.find((c) => c.id === i.category_id)?.name ?? "—"}</td>
@@ -185,7 +189,7 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
                 <button className="btn ghost small" onClick={() => setForm({ ...i })}>تعديل</button>
                 <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { await deleteItem(i.id); reload(); } }}>حذف</button>
               </span></td>
-            </tr>))}</tbody></table>
+            </tr>))}</tbody></table></div>
       </section>
 
       <section className="panel">
@@ -217,7 +221,8 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
 
       {form && (
         <div className="modal-bg" onClick={() => setForm(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setForm(null)} aria-label="إغلاق">✕</button>
             <h2 style={{ marginTop: 0 }}>{items.some((i) => i.id === form.id) ? "تعديل طبق" : "طبق جديد"}</h2>
             <label>الاسم</label>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -255,11 +260,11 @@ function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () 
   return (
     <section className="panel">
       <h2>مناطق التوصيل</h2>
-      <table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
-        <tbody>{zones.map((z) => (
+      <div className="table-wrap"><table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
+        <tbody>{zones.length === 0 && <tr><td colSpan={4} style={{ color: "var(--muted)" }}>لا مناطق توصيل بعد — أضف أول منطقة من الأسفل.</td></tr>}{zones.map((z) => (
           <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} ر.س</td><td>{z.min_order} ر.س</td>
             <td><button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { await deleteZone(z.id); reload(); } }}>حذف</button></td></tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
       <label>منطقة جديدة</label>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الحي" />
       <div className="row">

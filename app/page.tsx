@@ -21,12 +21,24 @@ export default function MenuPage() {
   const [spice, setSpice] = useState("بدون");
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true); setLoadError(false);
     Promise.all([getCategories(), getItems(), getSettings()])
       .then(([c, i, s]) => { setCats(c); setItems(i); setSettings(s); })
+      .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  }, []);
+  };
+  useEffect(load, []);
+  useEffect(() => {
+    if (!sel) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSel(null);
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [sel]);
 
   const shown = useMemo(() => items.filter((i) =>
     i.available &&
@@ -46,10 +58,10 @@ export default function MenuPage() {
       <main className="wrap">
         <section className="hero">
           <h1>{settings?.restaurant_name ?? "المطعم"}</h1>
-          <p>{settings?.tagline} — اطلب توصيل أو استلام من الفرع، بدون تسجيل، والتحقق برقم الجوال أول مرة فقط.</p>
+          <p>{settings?.tagline} — اطلب توصيلًا أو استلامًا من الفرع، بدون تسجيل، والتحقق برقم الجوال أول مرة فقط.</p>
           {settings && !settings.is_open && <div className="err" style={{ maxWidth: 520, margin: "0 auto 14px" }}>المطعم مغلق حاليًا، نستقبل طلباتكم وقت الدوام.</div>}
           <div className="search">
-            <input placeholder="ابحث عن طبق…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input type="search" aria-label="ابحث عن طبق" placeholder="ابحث عن طبق…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="chips">
             <button className={"chip" + (cat === "all" && !q ? " on" : "")} onClick={() => { setCat("all"); setQ(""); }}>الكل</button>
@@ -59,12 +71,20 @@ export default function MenuPage() {
           </div>
         </section>
 
-        {loading ? <div className="empty">جاري تحميل المنيو…</div>
-          : shown.length === 0 ? <div className="empty">لا توجد أطباق مطابقة</div>
+        {loading ? (
+            <div className="grid" aria-label="جاري تحميل المنيو">
+              {[0, 1, 2, 3, 4, 5].map((n) => (
+                <div className="skel" key={n}><div className="ph" /><div className="ln" /><div className="ln" style={{ width: "55%" }} /></div>
+              ))}
+            </div>
+          ) : loadError ? (
+            <div className="empty">تعذّر تحميل المنيو، تحقق من الاتصال.<br /><br />
+              <button className="btn" onClick={load}>إعادة المحاولة</button></div>
+          ) : shown.length === 0 ? <div className="empty">{q ? `لا توجد أطباق مطابقة لـ «${q}»` : "لا توجد أطباق في هذا القسم بعد"}</div>
           : (
             <div className="grid">
-              {shown.map((i) => (
-                <article className="card" key={i.id}>
+              {shown.map((i, idx) => (
+                <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
                   {i.image_url && <img className="ph" src={i.image_url} alt={i.name} loading="lazy" />}
                   <div className="bd">
                     <div className="row between"><h3>{i.name}</h3><span className="badge">★ {i.rating}</span></div>
@@ -89,7 +109,8 @@ export default function MenuPage() {
 
       {sel && (
         <div className="modal-bg" onClick={() => setSel(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal" role="dialog" aria-modal="true" aria-label={sel.name} onClick={(e) => e.stopPropagation()}>
+            <button className="close" onClick={() => setSel(null)} aria-label="إغلاق">✕</button>
             {sel.image_url && <img src={sel.image_url} alt={sel.name} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
             <h2 style={{ marginBottom: 4 }}>{sel.name}</h2>
             <p style={{ color: "var(--muted)", marginTop: 0 }}>{sel.description}</p>
@@ -116,9 +137,9 @@ export default function MenuPage() {
             <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: بدون بصل" />
             <div className="row between" style={{ marginTop: 18 }}>
               <span className="qty">
-                <button onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+                <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="إنقاص الكمية">−</button>
                 <b>{qty}</b>
-                <button onClick={() => setQty(qty + 1)}>+</button>
+                <button onClick={() => setQty(qty + 1)} aria-label="زيادة الكمية">+</button>
               </span>
               <button className="btn" onClick={addToCart}>
                 أضف · {(sel.price + addons.reduce((s, a) => s + a.price, 0)) * qty} ر.س

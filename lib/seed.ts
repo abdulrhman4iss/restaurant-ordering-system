@@ -1,7 +1,7 @@
 import type { Category, DeliveryZone, MenuItem, Settings } from "./types";
 
 export const seedSettings: Settings = {
-  restaurant_name: "مطعم الذواقة", tagline: "طعم يستاهل التجربة", logo_url: "",
+  restaurant_name: "مطعم الذواقة", tagline: "طعم يستحق التجربة", logo_url: "",
   phone: "0500000000", address: "شارع الملك فهد، الرياض", is_open: true,
 };
 export const seedCategories: Category[] = [
