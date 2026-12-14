@@ -19,7 +19,7 @@ export default function DashboardPage() {
             {s?.logo_url && !logoBad ? <img src={s.logo_url} alt="شعار المطعم" onError={() => setLogoBad(true)} /> : <span dir="ltr">&gt;_ issa</span>}
           </div>
           <h1>{s?.restaurant_name ?? "المطعم"}</h1>
-          <p>اختر لوحة التحكم، وبعدها ادخل كلمة السر الخاصة بها.</p>
+          <p>اختر لوحة التحكم، وبعدها أدخل كلمة المرور الخاصة بها.</p>
         </section>
 
         <nav className="dash-grid" aria-label="لوحات التحكم">

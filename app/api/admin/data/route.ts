@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { roleFromRequest } from "@/lib/auth";
+import { clientIp, rateLimited } from "@/lib/ratelimit";
 
 /**
  * Server-side data gateway.
@@ -23,7 +24,10 @@ const num = (v: unknown) => Number(v ?? 0);
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 const moneyOk = (v: unknown, max = 100000) => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= max;
-const urlOk = (v: unknown) => { const u = str(v, 2000); return u === "" || /^https?:\/\//i.test(u) || u.startsWith("data:image/"); };
+const urlOk = (v: unknown) => { const u = String(v ?? "").trim();
+  if (u === "") return true;
+  if (/^data:image\/(png|jpeg|webp|gif);base64,/i.test(u)) return u.length <= 400000;
+  return u.length <= 2000 && /^https:\/\/[^\s"'<>]+$/i.test(u); };
 const idOk = (v: unknown) => /^[A-Za-z0-9_-]{1,64}$/.test(String(v ?? ""));
 function clean(action: string, pl: any): any | string {
   if (!pl || typeof pl !== "object") return "بيانات غير صحيحة";
@@ -76,16 +80,30 @@ export async function POST(req: Request) {
       const form = await req.formData();
       const file = form.get("file");
       if (!(file instanceof File)) return bad("لا توجد صورة");
-      if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024)
-        return bad("الصورة يجب أن تكون ملف صورة بحجم أقل من 5MB");
-      const path = `${Date.now()}-${file.name.replace(/[^\w.]+/g, "_")}`;
+      if (file.size > 5 * 1024 * 1024 || file.size === 0)
+        return bad("الصورة يجب أن تكون بحجم أقل من 5MB");
+      const buf = Buffer.from(await file.arrayBuffer());
+      const kind = buf.subarray(0, 8).toString("hex").startsWith("89504e47") ? ["png", "image/png"]
+        : buf.subarray(0, 3).toString("hex") === "ffd8ff" ? ["jpg", "image/jpeg"]
+        : buf.subarray(0, 4).toString("ascii") === "GIF8" ? ["gif", "image/gif"]
+        : buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP" ? ["webp", "image/webp"]
+        : null;
+      if (!kind) return bad("الصورة يجب أن تكون PNG أو JPG أو WebP أو GIF");
+      const path = `${Date.now()}-${crypto.randomUUID()}.${kind[0]}`;
       const { error } = await db().storage.from("menu-images")
-        .upload(path, Buffer.from(await file.arrayBuffer()), { contentType: file.type, upsert: true });
+        .upload(path, buf, { contentType: kind[1], upsert: false, cacheControl: "31536000" });
       if (error) throw error;
       return NextResponse.json({ ok: true, url: db().storage.from("menu-images").getPublicUrl(path).data.publicUrl });
     }
 
+    if (Number(req.headers.get("content-length") ?? 0) > 512 * 1024) return bad("البيانات كبيرة جدًا", 413);
     const { action, payload } = await req.json().catch(() => ({}));
+    const KNOWN = ["saveSettings","saveCategory","deleteCategory","saveItem","deleteItem","saveZone","deleteZone","listOrders","updateOrderStatus","createOrder","getOrder"];
+    if (!KNOWN.includes(action)) return bad("إجراء غير معروف");
+    if (action === "createOrder" && rateLimited(`order:${clientIp(req)}`, 20, 60 * 60 * 1000))
+      return bad("طلبات كثيرة من هذا الجهاز، انتظر قليلًا", 429);
+    if (action === "getOrder" && rateLimited(`track:${clientIp(req)}`, 300, 60 * 1000))
+      return bad("طلبات تتبع كثيرة، انتظر قليلًا", 429);
     const role = roleFromRequest(req);
     const ownerOnly = ["saveSettings", "saveCategory", "deleteCategory", "saveItem", "deleteItem", "saveZone", "deleteZone"];
     if (ownerOnly.includes(action) && role !== "owner") return bad("غير مصرح", 401);
@@ -93,7 +111,8 @@ export async function POST(req: Request) {
     if (action === "createOrder") {
       const o = payload ?? {};
       if (!Array.isArray(o.lines) || o.lines.length === 0 || o.lines.length > 50) return bad("السلة فارغة أو كبيرة جدًا");
-      if (!idOk(o.id) || !str(o.code, 40)) return bad("بيانات طلب غير صحيحة");
+      if (!idOk(o.id) || !/^[\p{L}\p{N}-]{3,40}$/u.test(String(o.code ?? ""))) return bad("بيانات طلب غير صحيحة");
+      if (o.lines.some((l: any) => !idOk(l?.item_id) || (l.addons !== undefined && !Array.isArray(l.addons)) || (l.addons?.length ?? 0) > 20)) return bad("بيانات طلب غير صحيحة");
       if (!str(o.customer_name, 80)) return bad("اكتب الاسم");
       if (!/^(\+[1-9]\d{6,14}|\d{7,15})$/.test(String(o.customer_phone ?? "")) || /^0+$/.test(String(o.customer_phone)))
         return bad("رقم جوال غير صحيح");
@@ -103,6 +122,7 @@ export async function POST(req: Request) {
     if (action === "updateOrderStatus" &&
         (!idOk(payload?.id) || !["new","preparing","ready","on_the_way","delivered","cancelled"].includes(payload?.status)))
       return bad("حالة غير صحيحة");
+    if (action === "getOrder" && !idOk(payload?.id)) return bad("طلب غير صحيح");
     const cleanedEarly = clean(action, payload);
     if (typeof cleanedEarly === "string") return bad(cleanedEarly);
     const s = db();
@@ -168,7 +188,7 @@ export async function POST(req: Request) {
             .map((a: any) => ({ name: a.name, price: num(a.price) }));
           subtotal += (num(item.price) + addons.reduce((x: number, a: any) => x + a.price, 0)) * qty;
           return { item_id: item.id, name: item.name, price: num(item.price), qty, addons,
-            spice: str(l.spice, 30) || undefined, note: String(l.note ?? "").slice(0, 200) || undefined };
+            spice: ["بدون","خفيف","وسط","حار"].includes(l.spice) ? l.spice : undefined, note: String(l.note ?? "").slice(0, 200) || undefined };
         });
         let fee = 0;
         if (o.type === "delivery") {
@@ -190,15 +210,25 @@ export async function POST(req: Request) {
         if (error) {
           if ((error as any).code === "23505") { // duplicate submit/retry: return existing
             const { data: existing } = await s.from("orders").select("*").eq("id", order.id).single();
-            if (existing) return NextResponse.json({ ok: true, data: existing });
+            if (existing && existing.customer_phone === order.customer_phone) return NextResponse.json({ ok: true, data: existing });
+            if (existing) return bad("تعذر إرسال الطلب، حاول مرة أخرى", 409);
           }
           throw error;
         }
         return NextResponse.json({ ok: true, data });
       }
+      case "getOrder": {
+        if (!idOk(payload?.id)) return bad("طلب غير صحيح");
+        const { data, error } = await s.from("orders").select("*").eq("id", payload.id).maybeSingle();
+        if (error) throw error;
+        return NextResponse.json({ ok: true, data: data ?? null });
+      }
       default: return bad("إجراء غير معروف");
     }
   } catch (e) {
-    return bad(e instanceof Error ? e.message : "خطأ في الخادم", 500);
+    const m = e instanceof Error ? e.message : "";
+    if (/^[\u0600-\u06FF]/.test(m)) return bad(m, 400);
+    console.error("data gateway error:", m);
+    return bad("حدث خطأ في الخادم، حاول مرة أخرى", 500);
   }
 }

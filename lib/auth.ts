@@ -1,4 +1,5 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHash, createHmac, timingSafeEqual } from "crypto";
+import { clientIp, rateLimited } from "./ratelimit";
 import { NextResponse } from "next/server";
 
 /** Role-based dashboard auth (server only).
@@ -11,11 +12,13 @@ const MAX_AGE = 60 * 60 * 12;
 
 const ownerPassword = () => process.env.ADMIN_PASSWORD || "1234";
 const cashierPassword = () => process.env.CASHIER_PASSWORD || "cashier2026";
-const secret = () => ownerPassword() + "|" + cashierPassword();
+const secret = () => process.env.AUTH_SECRET || ownerPassword() + "|" + cashierPassword();
 
 function eq(a: string, b: string) {
-  const x = Buffer.from(a), y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
+  // Hash both sides: constant-time and no length leak.
+  const x = createHash("sha256").update(a).digest();
+  const y = createHash("sha256").update(b).digest();
+  return timingSafeEqual(x, y);
 }
 function sign(role: Role, exp: number) {
   return createHmac("sha256", secret()).update(`${role}.${exp}`).digest("base64url");
@@ -25,8 +28,9 @@ export function roleFromRequest(req: Request): Role | null {
   if (!m) return null;
   const [role, exp, sig] = decodeURIComponent(m[1]).split(".");
   if ((role !== "owner" && role !== "cashier") || !exp || !sig) return null;
-  if (Number(exp) < Date.now()) return null;
-  return eq(sig, sign(role, Number(exp))) ? role : null;
+  const expN = Number(exp);
+  if (!Number.isFinite(expN) || expN < Date.now() || expN > Date.now() + MAX_AGE * 1000 + 60000) return null;
+  return eq(sig, sign(role, expN)) ? role : null;
 }
 /** requested "owner": only owner password. "cashier": cashier OR owner password. */
 export function checkPassword(requested: Role, password: string): Role | null {
@@ -48,9 +52,11 @@ export function logoutResponse() {
   return res;
 }
 export async function handleLogin(req: Request, requested: Role) {
+  if (rateLimited(`login:${requested}:${clientIp(req)}`, 10, 10 * 60 * 1000))
+    return NextResponse.json({ ok: false, error: "محاولات كثيرة، انتظر قليلًا ثم حاول مرة أخرى" }, { status: 429 });
   const { password } = await req.json().catch(() => ({ password: "" }));
-  const role = checkPassword(requested, String(password ?? ""));
-  if (!role) return NextResponse.json({ ok: false, error: "wrong password" }, { status: 401 });
+  const role = checkPassword(requested, String(password ?? "").slice(0, 200));
+  if (!role) return NextResponse.json({ ok: false, error: "كلمة المرور غير صحيحة" }, { status: 401 });
   return loginResponse(role);
 }
 export function handleCheck(req: Request, allowed: Role[]) {

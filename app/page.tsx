@@ -65,34 +65,34 @@ export default function MenuPage() {
       <main className="wrap">
         <section className="hero">
           <h1>{settings?.restaurant_name ?? "المطعم"}</h1>
-          <p>{settings?.tagline} — اطلب توصيلًا أو استلامًا من الفرع، بدون تسجيل، والتحقق برقم الجوال أول مرة فقط.</p>
+          <p>{settings?.tagline ? settings.tagline + " — " : ""}اطلب توصيلًا أو استلامًا من الفرع، بدون تسجيل، والتحقق برقم الجوال أول مرة فقط.</p>
           {settings && !settings.is_open && <div className="err" style={{ maxWidth: 520, margin: "0 auto 14px" }}>المطعم مغلق حاليًا، نستقبل طلباتكم وقت الدوام.</div>}
           <div className="search">
             <input type="search" aria-label="ابحث عن طبق" placeholder="ابحث عن طبق…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="chips">
-            <button className={"chip" + (cat === "all" && !q ? " on" : "")} onClick={() => { setCat("all"); setQ(""); }}>الكل</button>
+            <button aria-pressed={cat === "all" && !q} className={"chip" + (cat === "all" && !q ? " on" : "")} onClick={() => { setCat("all"); setQ(""); }}>الكل</button>
             {cats.map((c) => (
-              <button key={c.id} className={"chip" + (cat === c.id && !q ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.name}</button>
+              <button key={c.id} aria-pressed={cat === c.id && !q} className={"chip" + (cat === c.id && !q ? " on" : "")} onClick={() => { setCat(c.id); setQ(""); }}>{c.name}</button>
             ))}
           </div>
         </section>
 
         {loading ? (
-            <div className="grid" aria-label="جاري تحميل المنيو">
+            <div className="grid" role="status" aria-label="جاري تحميل المنيو">
               {[0, 1, 2, 3, 4, 5].map((n) => (
                 <div className="skel" key={n}><div className="ph" /><div className="ln" /><div className="ln" style={{ width: "55%" }} /></div>
               ))}
             </div>
           ) : loadError ? (
-            <div className="empty">تعذّر تحميل المنيو، تحقق من الاتصال.<br /><br />
+            <div className="empty" role="alert">تعذّر تحميل المنيو، تحقق من الاتصال.<br /><br />
               <button className="btn" onClick={load}>إعادة المحاولة</button></div>
           ) : shown.length === 0 ? <div className="empty">{q ? `لا توجد أطباق مطابقة لـ «${q}»` : "لا توجد أطباق في هذا القسم بعد"}</div>
           : (
             <div className="grid">
               {shown.map((i, idx) => (
                 <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
-                  {i.image_url && <img className="ph" src={i.image_url} alt={i.name} loading="lazy" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
+                  {i.image_url && <img className="ph" src={i.image_url} alt={i.name} loading="lazy" decoding="async" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
                   <div className="bd">
                     <div className="row between"><h3>{i.name}</h3><span className="badge">★ {Number(i.rating).toFixed(1)}</span></div>
                     <p className="desc">{i.description}</p>
@@ -117,7 +117,7 @@ export default function MenuPage() {
       {sel && (
         <div className="modal-bg" onClick={() => setSel(null)}>
           <div className="modal" role="dialog" aria-modal="true" aria-label={sel.name} onClick={(e) => e.stopPropagation()}>
-            <button className="close" onClick={() => setSel(null)} aria-label="إغلاق">✕</button>
+            <button className="close" autoFocus onClick={() => setSel(null)} aria-label="إغلاق">✕</button>
             {sel.image_url && <img src={sel.image_url} alt={sel.name} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
             <h2 style={{ marginBottom: 4 }}>{sel.name}</h2>
             <p style={{ color: "var(--muted)", marginTop: 0 }}>{sel.description}</p>
@@ -136,12 +136,12 @@ export default function MenuPage() {
               <label>مستوى الحرارة</label>
               <div className="seg">
                 {["بدون", "خفيف", "وسط", "حار"].map((s) => (
-                  <button key={s} className={spice === s ? "on" : ""} onClick={() => setSpice(s)}>{s}</button>
+                  <button key={s} aria-pressed={spice === s} className={spice === s ? "on" : ""} onClick={() => setSpice(s)}>{s}</button>
                 ))}
               </div>
             </>}
-            <label>ملاحظة (اختياري)</label>
-            <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="مثال: بدون بصل" />
+            <label htmlFor="item-note">ملاحظة (اختياري)</label>
+            <input id="item-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="مثال: بدون بصل" />
             <div className="row between" style={{ marginTop: 18 }}>
               <span className="qty">
                 <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="إنقاص الكمية">−</button>

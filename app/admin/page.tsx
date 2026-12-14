@@ -21,6 +21,8 @@ const nextStatus = (o: Order): OrderStatus | null => {
 
 export default function AdminPage() {
   const [authed, setAuthed] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [loginBusy, setLoginBusy] = useState(false);
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [tab, setTab] = useState<Tab>("orders");
@@ -41,18 +43,24 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/admin/login").then((r) => r.json()).then((d) => d.ok && setAuthed(true)).catch(() => {});
+    fetch("/api/admin/login").then((r) => r.json()).then((d) => d.ok && setAuthed(true)).catch(() => {}).finally(() => setChecking(false));
   }, []);
   useEffect(() => { if (authed) { reload(); return subscribeOrders(reload); } }, [authed, reload]);
 
   const login = async () => {
-    setLoginError("");
-    const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
-    if (!r.ok) return setLoginError("كلمة المرور غير صحيحة");
-    setAuthed(true);
+    if (loginBusy) return;
+    setLoginError(""); setLoginBusy(true);
+    try {
+      const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return setLoginError(d.error || "كلمة المرور غير صحيحة");
+      setAuthed(true);
+    } catch { setLoginError("تعذر الاتصال، حاول مرة أخرى"); }
+    finally { setLoginBusy(false); }
   };
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3000); };
 
+  if (checking) return (<><Header /><main className="wrap"><div className="empty" role="status"><span className="spin" /> جاري التحقق…</div></main></>);
   if (!authed) return (
     <>
       <Header />
@@ -60,11 +68,11 @@ export default function AdminPage() {
         <section className="panel" style={{ maxWidth: 440, margin: "48px auto" }}>
           <h2>لوحة صاحب المطعم</h2>
           <p style={{ color: "var(--muted)" }}>أدخل كلمة المرور للمتابعة.</p>
-          <label>كلمة المرور</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          <label htmlFor="admin-password">كلمة المرور</label>
+          <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && login()} />
-          {loginError && <div className="err" style={{ marginTop: 12 }}>{loginError}</div>}
-          <button className="btn" style={{ width: "100%", marginTop: 16 }} onClick={login}>دخول</button>
+          {loginError && <div className="err" role="alert" style={{ marginTop: 12 }}>{loginError}</div>}
+          <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={loginBusy || !password} onClick={login}>{loginBusy ? "جاري الدخول…" : "دخول"}</button>
           <p style={{ textAlign: "center", marginTop: 14 }}><a href="/cashier" style={{ color: "var(--brand)" }}>لوحة الكاشير ←</a></p>
         </section>
       </main>
@@ -89,10 +97,10 @@ export default function AdminPage() {
           <div className="stat"><b>{revenue} ر.س</b>مبيعات اليوم</div>
           <div className="stat"><b>{items.length}</b>صنف في المنيو</div>
         </div>
-        {msg && <div className="okbox" style={{ marginTop: 16 }}>{msg}</div>}
-        <nav className="tabs">
+        {msg && <div className="okbox" role="status" style={{ marginTop: 16 }}>{msg}</div>}
+        <nav className="tabs" aria-label="أقسام لوحة المطعم">
           {([["orders", "الطلبات"], ["kitchen", "المطبخ"], ["menu", "المنيو"], ["zones", "مناطق التوصيل"], ["settings", "الإعدادات"]] as [Tab, string][]).map(([t, label]) => (
-            <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>
+            <button key={t} aria-pressed={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>
           ))}
         </nav>
 
@@ -103,7 +111,7 @@ export default function AdminPage() {
         )}
         {tab === "menu" && <MenuTab cats={cats} items={items} reload={reload} flash={flash} />}
         {tab === "zones" && <ZonesTab zones={zones} reload={reload} flash={flash} />}
-        {tab === "settings" && settings && <SettingsTab settings={settings} reload={reload} flash={flash} />}
+        {tab === "settings" && (settings ? <SettingsTab settings={settings} reload={reload} flash={flash} /> : <div className="empty" role="alert">تعذّر تحميل الإعدادات، حدّث الصفحة.</div>)}
         </>}
       </main>
       <footer>© issa</footer>
@@ -233,8 +241,8 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
 
       {form && (
         <div className="modal-bg" onClick={() => setForm(null)}>
-          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-            <button className="close" onClick={() => setForm(null)} aria-label="إغلاق">✕</button>
+          <div className="modal" role="dialog" aria-modal="true" aria-label="بيانات الطبق" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setForm(null)}>
+            <button className="close" autoFocus onClick={() => setForm(null)} aria-label="إغلاق">✕</button>
             <h2 style={{ marginTop: 0 }}>{items.some((i) => i.id === form.id) ? "تعديل طبق" : "طبق جديد"}</h2>
             <label>الاسم</label>
             <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -248,7 +256,7 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
             <input type="number" min="0" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} />
             <label>صورة الطبق</label>
             {form.image_url && <img src={form.image_url} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 14 }} />}
-            <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, image_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الصورة"); } } }} />
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, image_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الصورة"); } } }} />
             <label>رابط صورة (بديل عن الرفع)</label>
             <input value={form.image_url.startsWith("data:") ? "" : form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://…" dir="ltr" />
             <label>إضافات (سطر لكل إضافة: الاسم السعر)</label>
@@ -299,7 +307,7 @@ function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: 
       <label>شعار المطعم</label>
       {s.logo_url ? <img src={s.logo_url} alt="الشعار" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ height: 70, borderRadius: 14 }} />
         : <div className="note">الشعار الافتراضي: <b>&gt;_ issa</b> — ارفع شعار مطعمك ليحل محله.</div>}
-      <input type="file" accept="image/*" style={{ marginTop: 10 }}
+      <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" style={{ marginTop: 10 }}
         onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setS({ ...s, logo_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الشعار"); } } }} />
       {s.logo_url && <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => setS({ ...s, logo_url: "" })}>إرجاع الشعار الافتراضي</button>}
       <label>اسم المطعم</label>

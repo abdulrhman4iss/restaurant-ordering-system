@@ -12,18 +12,19 @@ function TrackInner() {
   const [order, setOrder] = useState<Order | null>(null);
   const [mine, setMine] = useState<Order[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       try {
-        if (id) setOrder(await getOrder(id).catch(() => null));
+        if (id) { const o = await getOrder(id); setOrder(o); setLoadError(false); }
         let ids: string[] = [];
         try { const raw = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
           ids = Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []; } catch { ids = []; }
-        const orders = (await Promise.all(ids.slice(0, 20).map((x) => getOrder(x).catch(() => null))))
+        const orders = (await Promise.all(ids.slice(0, 20).map((x) => x === id ? Promise.resolve(order) : getOrder(x).catch(() => null))))
           .filter(Boolean) as Order[];
         setMine(orders);
-      } finally { setLoaded(true); }
+      } catch { setLoadError(true); } finally { setLoaded(true); }
     };
     load();
     return subscribeOrders(load);
@@ -38,7 +39,8 @@ function TrackInner() {
       <main className="wrap">
         <h1 style={{ marginTop: 26 }}>تتبع الطلب</h1>
         {!loaded && <div className="empty"><span className="spin" /> جاري تحميل طلبك…</div>}
-        {id && loaded && !order && <div className="empty">لم نجد هذا الطلب، تأكد من الرابط أو اطلب من جديد.<br /><br /><Link href="/" className="btn">تصفح المنيو</Link></div>}
+        {id && loaded && loadError && !order && <div className="empty" role="alert">تعذّر تحميل طلبك، تحقق من الاتصال وحدّث الصفحة.</div>}
+        {id && loaded && !loadError && !order && <div className="empty">لم نجد هذا الطلب، تأكد من الرابط أو اطلب من جديد.<br /><br /><Link href="/" className="btn">تصفح المنيو</Link></div>}
         {order && (
           <section className="panel">
             <div className="row between">

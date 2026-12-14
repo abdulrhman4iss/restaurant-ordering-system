@@ -16,6 +16,9 @@ const ACTIONS: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> 
 
 export default function CashierPage() {
   const [authed, setAuthed] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [role, setRole] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -43,7 +46,7 @@ export default function CashierPage() {
 
   const reload = useCallback(async () => {
     let o: Order[] = [];
-    try { o = await getOrders(); } catch { setLoading(false); return; }
+    try { o = await getOrders(); setLoadError(false); } catch { setLoadError(true); setLoading(false); return; }
     const fresh = o.filter((x) => x.status === "new");
     if (knownNew.current && fresh.some((x) => !knownNew.current!.has(x.id))) {
       setAlert("🔔 طلب جديد وصل!");
@@ -56,18 +59,23 @@ export default function CashierPage() {
 
   useEffect(() => {
     fetch("/api/cashier/login").then((r) => r.json())
-      .then((d) => { if (d.ok) { setAuthed(true); setRole(d.role); } }).catch(() => {});
+      .then((d) => { if (d.ok) { setAuthed(true); setRole(d.role); } }).catch(() => {}).finally(() => setChecking(false));
   }, []);
   useEffect(() => { if (authed) { reload(); return subscribeOrders(reload); } }, [authed, reload]);
 
   const login = async () => {
-    setLoginError("");
-    const r = await fetch("/api/cashier/login", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    if (!r.ok) return setLoginError("كلمة المرور غير صحيحة");
-    const d = await r.json(); setRole(d.role); setAuthed(true);
+    if (loginBusy) return;
+    setLoginError(""); setLoginBusy(true);
+    try {
+      const r = await fetch("/api/cashier/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) return setLoginError(d.error || "كلمة المرور غير صحيحة");
+      setRole(d.role); setAuthed(true);
+    } catch { setLoginError("تعذر الاتصال، حاول مرة أخرى"); }
+    finally { setLoginBusy(false); }
   };
   const logout = async () => {
     await fetch("/api/cashier/login", { method: "DELETE" }).catch(() => {});
@@ -75,6 +83,7 @@ export default function CashierPage() {
   };
   const act = async (o: Order, s: OrderStatus) => { if (busyId) return; setBusyId(o.id); try { await updateOrderStatus(o.id, s); await reload(); } catch (e) { window.alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); } finally { setBusyId(""); } };
 
+  if (checking) return (<><Header /><main className="wrap"><div className="empty" role="status"><span className="spin" /> جاري التحقق…</div></main></>);
   if (!authed) return (
     <>
       <Header />
@@ -82,11 +91,11 @@ export default function CashierPage() {
         <section className="panel" style={{ maxWidth: 440, margin: "48px auto" }}>
           <h2>🧾 لوحة الكاشير</h2>
           <p style={{ color: "var(--muted)" }}>أدخل كلمة مرور الكاشير لمتابعة الطلبات وقبولها.</p>
-          <label>كلمة المرور</label>
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          <label htmlFor="cashier-password">كلمة المرور</label>
+          <input id="cashier-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && login()} autoComplete="current-password" />
-          {loginError && <div className="err" style={{ marginTop: 12 }}>{loginError}</div>}
-          <button className="btn" style={{ width: "100%", marginTop: 16 }} onClick={login}>دخول</button>
+          {loginError && <div className="err" role="alert" style={{ marginTop: 12 }}>{loginError}</div>}
+          <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={loginBusy || !password} onClick={login}>{loginBusy ? "جاري الدخول…" : "دخول"}</button>
           <p style={{ textAlign: "center", marginTop: 14 }}>
             <Link href="/admin" style={{ color: "var(--brand)" }}>لوحة صاحب المطعم ←</Link>
           </p>
@@ -140,19 +149,19 @@ export default function CashierPage() {
         <div className="row between" style={{ marginTop: 24 }}>
           <h1 style={{ margin: 0 }}>🧾 الكاشير</h1>
           <span className="row">
-            <button className="btn ghost small" onClick={() => setSound(!sound)}>{sound ? "🔔 الصوت يعمل" : "🔕 الصوت صامت"}</button>
+            <button className="btn ghost small" aria-pressed={sound} onClick={() => setSound(!sound)}>{sound ? "🔔 الصوت يعمل" : "🔕 الصوت صامت"}</button>
             {role === "owner" && <Link href="/admin" className="btn ghost small">لوحة المدير</Link>}
             <button className="btn ghost small" onClick={logout}>خروج</button>
           </span>
         </div>
-        {alert && <div className="okbox" style={{ marginTop: 16, fontSize: 18, textAlign: "center" }}>{alert}</div>}
+        {alert && <div className="okbox" role="alert" style={{ marginTop: 16, fontSize: 18, textAlign: "center" }}>{alert}</div>}
         <div className="stat-grid">
           <div className="stat"><b>{orders.filter((o) => o.status === "new").length}</b>طلبات جديدة</div>
           <div className="stat"><b>{active.length}</b>قيد التنفيذ</div>
           <div className="stat"><b>{today.length}</b>طلبات اليوم</div>
           <div className="stat"><b>{total} ر.س</b>مبيعات اليوم</div>
         </div>
-        {loading ? <div className="empty"><span className="spin" /> جاري تحميل الطلبات…</div> : <>
+        {loading ? <div className="empty" role="status"><span className="spin" /> جاري تحميل الطلبات…</div> : loadError && orders.length === 0 ? <div className="empty" role="alert">تعذّر تحميل الطلبات، تحقق من الاتصال.<br /><br /><button className="btn" onClick={reload}>إعادة المحاولة</button></div> : <>
           <h2>الطلبات الحالية</h2>
           {active.length === 0
             ? <div className="empty">لا طلبات حالية — الطلب الجديد بيظهر هنا فورًا مع تنبيه 🔔</div>

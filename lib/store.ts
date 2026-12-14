@@ -8,7 +8,7 @@ import type { Category, DeliveryZone, MenuItem, Order, OrderStatus, Settings } f
  * in demo mode on localStorage with the seed menu, so it can be tried
  * instantly before provisioning. Same API either way.
  */
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const uid = () => crypto.randomUUID();
 function local<T>(key: string, seed: T): T {
   try {
     const raw = localStorage.getItem("ros_" + key);
@@ -129,9 +129,8 @@ export async function getOrders(): Promise<Order[]> {
 }
 export async function getOrder(id: string): Promise<Order | null> {
   if (!supabaseConfigured) { const o = local<Order[]>("orders", []).find((x) => x.id === id); return o ? normOrder(o) : null; }
-  const { data, error } = await supabase().from("orders").select("*").eq("id", id).single();
-  if (error) { if ((error as any).code === "PGRST116") return null; throw error; }
-  return data ? normOrder(data as Order) : null;
+  const d = await api("getOrder", { id });
+  return d.data ? normOrder(d.data as Order) : null;
 }
 export async function updateOrderStatus(id: string, status: OrderStatus) {
   if (!supabaseConfigured) {
@@ -146,6 +145,8 @@ export async function updateOrderStatus(id: string, status: OrderStatus) {
 /** Upload an image (menu item or logo). Supabase Storage in production,
  *  inline data URL in demo mode. Returns a public URL. */
 export async function uploadImage(file: File): Promise<string> {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 5 * 1024 * 1024 || file.size === 0)
+    throw new Error("الصورة يجب أن تكون PNG أو JPG أو WebP أو GIF بحجم أقل من 5MB");
   if (!supabaseConfigured) {
     return await new Promise((resolve, reject) => {
       const r = new FileReader();
@@ -154,8 +155,6 @@ export async function uploadImage(file: File): Promise<string> {
       r.readAsDataURL(file);
     });
   }
-  if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024)
-    throw new Error("الصورة يجب أن تكون ملف صورة بحجم أقل من 5MB");
   const form = new FormData(); form.append("file", file);
   const r = await fetch("/api/admin/data", { method: "POST", body: form });
   const d = await r.json().catch(() => ({}));
@@ -168,10 +167,8 @@ export function subscribeOrders(onChange: () => void): () => void {
     const t = setInterval(onChange, 4000);
     return () => clearInterval(t);
   }
-  const ch = supabase().channel("orders-live")
-    .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, onChange)
-    .subscribe();
-  const t = setInterval(onChange, 15000);
-  return () => { clearInterval(t); supabase().removeChannel(ch); };
+  // Polling only: anon realtime on orders would expose customer data.
+  const t = setInterval(onChange, 8000);
+  return () => clearInterval(t);
 }
 export { uid };

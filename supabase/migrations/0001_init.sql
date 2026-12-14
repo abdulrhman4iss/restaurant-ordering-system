@@ -77,8 +77,7 @@ create policy "public read settings" on public.settings for select using (true);
 create policy "public read categories" on public.categories for select using (true);
 create policy "public read menu" on public.menu_items for select using (true);
 create policy "public read zones" on public.delivery_zones for select using (true);
-create policy "public create orders" on public.orders for insert with check (true);
-create policy "public read orders" on public.orders for select using (true);
+-- orders: server gateway only (service role), no anon access
 
 -- Owner (any authenticated Supabase user you create for the restaurant):
 -- full write access. Create the owner in Authentication -> Users, and
@@ -106,5 +105,4 @@ insert into public.settings (id) values (1) on conflict (id) do nothing;
 
 -- Table privileges (RLS policies above still apply)
 grant select on public.settings, public.categories, public.menu_items, public.delivery_zones to anon, authenticated;
-grant select, insert on public.orders to anon;
 grant select, insert, update, delete on public.settings, public.categories, public.menu_items, public.delivery_zones, public.orders to authenticated;
