@@ -6,7 +6,7 @@ import Header from "../Header";
 import { lineTotal, useCart } from "@/lib/cart";
 import { sendOtp, verifiedPhone, verifyOtp } from "@/lib/otp";
 import { isValidPhone, normalizePhone, sanitizePhoneInput, toLatinDigits } from "@/lib/phone";
-import { createOrder, getZones } from "@/lib/store";
+import { createOrder, getSettings, getZones } from "@/lib/store";
 import type { DeliveryZone, OrderType } from "@/lib/types";
 
 export default function CheckoutPage() {
@@ -24,9 +24,11 @@ export default function CheckoutPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [alreadyVerified, setAlreadyVerified] = useState(false);
+  const [isOpen, setIsOpen] = useState(true);
 
   const [zonesLoading, setZonesLoading] = useState(true);
   useEffect(() => {
+    getSettings().then((x) => setIsOpen(x.is_open)).catch(() => {});
     getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); })
       .catch(() => setError("تعذّر تحميل مناطق التوصيل"))
       .finally(() => setZonesLoading(false));
@@ -39,6 +41,7 @@ export default function CheckoutPage() {
   const total = cart.subtotal + fee;
 
   const validate = (): string => {
+    if (!isOpen) return "المطعم مغلق حاليًا، نستقبل طلباتكم وقت الدوام";
     if (cart.lines.length === 0) return "السلة فارغة";
     if (!name.trim()) return "اكتب الاسم";
     if (!isValidPhone(phone)) return "اكتب رقم جوال صحيح بصيغة دولية (+رمز الدولة) أو رقمك المحلي";
@@ -51,6 +54,7 @@ export default function CheckoutPage() {
   };
 
   const placeOrder = async () => {
+    if (busy) return;
     setBusy(true); setError("");
     try {
       const order = await createOrder({
@@ -70,6 +74,7 @@ export default function CheckoutPage() {
   };
 
   const submit = async () => {
+    if (busy) return;
     const v = validate();
     if (v) return setError(v);
     setError("");
@@ -86,9 +91,8 @@ export default function CheckoutPage() {
   const confirmCode = async () => {
     setBusy(true); setError("");
     const ok = await verifyOtp(normalizePhone(phone), code.trim());
-    setBusy(false);
-    if (!ok) return setError("الكود غير صحيح، تأكد وحاول مرة أخرى");
-    setOtpStep(false);
+    if (!ok) { setBusy(false); return setError("الكود غير صحيح أو انتهت صلاحيته، تأكد وحاول مرة أخرى"); }
+    setOtpStep(false); setBusy(false);
     placeOrder();
   };
 
@@ -172,6 +176,7 @@ export default function CheckoutPage() {
             <input value={code} onChange={(e) => setCode(toLatinDigits(e.target.value).replace(/\D/g, ""))} autoComplete="one-time-code" maxLength={6} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
             {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
             <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={busy} onClick={confirmCode}>تحقق وأكمل الطلب</button>
+            <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} disabled={busy} onClick={async () => { setBusy(true); try { const r = await sendOtp(normalizePhone(phone)); setDemoCode(r.demoCode ?? ""); setCode(""); setError(""); } catch { setError("تعذر إعادة إرسال الكود"); } finally { setBusy(false); } }}>إعادة إرسال الكود</button>
             <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => setOtpStep(false)}>رجوع</button>
           </div>
         </div>

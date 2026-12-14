@@ -41,7 +41,8 @@ export default function CashierPage() {
   };
 
   const reload = useCallback(async () => {
-    const o = await getOrders();
+    let o: Order[] = [];
+    try { o = await getOrders(); } catch { setLoading(false); return; }
     const fresh = o.filter((x) => x.status === "new");
     if (knownNew.current && fresh.some((x) => !knownNew.current!.has(x.id))) {
       setAlert("🔔 طلب جديد وصل!");
@@ -71,7 +72,7 @@ export default function CashierPage() {
     await fetch("/api/cashier/login", { method: "DELETE" }).catch(() => {});
     knownNew.current = null; setAuthed(false); setRole(null);
   };
-  const act = async (o: Order, s: OrderStatus) => { await updateOrderStatus(o.id, s); reload(); };
+  const act = async (o: Order, s: OrderStatus) => { try { await updateOrderStatus(o.id, s); reload(); } catch (e) { window.alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); } };
 
   if (!authed) return (
     <>

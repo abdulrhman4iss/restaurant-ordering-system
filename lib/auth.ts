@@ -39,12 +39,12 @@ export function loginResponse(role: Role) {
   const exp = Date.now() + MAX_AGE * 1000;
   const res = NextResponse.json({ ok: true, role });
   res.cookies.set(COOKIE, `${role}.${exp}.${sign(role, exp)}`,
-    { httpOnly: true, sameSite: "lax", path: "/", maxAge: MAX_AGE });
+    { httpOnly: true, sameSite: "lax", path: "/", maxAge: MAX_AGE, secure: process.env.NODE_ENV === "production" });
   return res;
 }
 export function logoutResponse() {
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  res.cookies.set(COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0, secure: process.env.NODE_ENV === "production" });
   return res;
 }
 export async function handleLogin(req: Request, requested: Role) {

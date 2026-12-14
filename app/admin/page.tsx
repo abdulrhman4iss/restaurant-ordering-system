@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Header from "../Header";
-import { sanitizePhoneInput } from "@/lib/phone";
-import { supabaseConfigured } from "@/lib/supabase";
+import { sanitizePhoneInput, toLatinDigits } from "@/lib/phone";
 import {
   deleteCategory, deleteItem, deleteZone, getCategories, getItems, getOrders,
   getSettings, getZones, saveCategory, saveItem, saveSettings, saveZone,
@@ -34,8 +33,10 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    const [o, c, i, z, s] = await Promise.all([getOrders(), getCategories(), getItems(), getZones(), getSettings()]);
-    setOrders(o); setCats(c); setItems(i); setZones(z); setSettings(s);
+    try {
+      const [o, c, i, z, s] = await Promise.all([getOrders(), getCategories(), getItems(), getZones(), getSettings()]);
+      setOrders(o); setCats(c); setItems(i); setZones(z); setSettings(s);
+    } catch (e) { setMsg("تعذر تحميل البيانات: " + (e instanceof Error ? e.message : "")); }
     setLoading(false);
   }, []);
 
@@ -111,7 +112,7 @@ export default function AdminPage() {
 }
 
 function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: boolean; reload: () => void }) {
-  const act = async (o: Order, s: OrderStatus) => { await updateOrderStatus(o.id, s); reload(); };
+  const act = async (o: Order, s: OrderStatus) => { try { await updateOrderStatus(o.id, s); reload(); } catch (e) { alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); } };
   if (orders.length === 0) return <div className="empty">{kitchen ? "لا طلبات في المطبخ الآن" : "لا توجد طلبات بعد"}</div>;
   const card = (o: Order) => (
     <article className="card" key={o.id}><div className="bd">
@@ -153,20 +154,25 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
   const blank = (): MenuItem => ({ id: uid(), category_id: cats[0]?.id ?? "", name: "", description: "", price: 0, image_url: "", addons: [], spice: false, available: true, rating: 5 });
 
   const saveForm = async () => {
-    if (!form || !form.name.trim() || form.price <= 0) return alert("اكتب اسم الطبق وسعرًا صحيحًا");
-    await saveItem(form); setForm(null); reload(); flash("تم حفظ الطبق ✅");
+    if (!form || !form.name.trim() || !(form.price > 0)) return alert("اكتب اسم الطبق وسعرًا صحيحًا");
+    if (!form.category_id) return alert("أضف قسمًا أولًا ثم اختره للطبق");
+    if (form.addons.some((a) => !a.name.trim() || !(a.price >= 0))) return alert("راجع الإضافات: الاسم والسعر لكل إضافة");
+    try { await saveItem({ ...form, name: form.name.trim(), rating: Math.min(5, Math.max(0, form.rating || 5)) }); }
+    catch (e) { return alert("تعذر حفظ الطبق: " + (e instanceof Error ? e.message : "")); }
+    setForm(null); reload(); flash("تم حفظ الطبق ✅");
   };
   const bulkAdd = async () => {
     const catId = bulkCat || cats[0]?.id;
     if (!catId) return alert("أضف قسمًا أولًا");
     let n = 0;
-    for (const line of bulk.split("\n").map((l) => l.trim()).filter(Boolean)) {
+    let badLines = 0;
+    for (const line of toLatinDigits(bulk).split("\n").map((l) => l.trim()).filter(Boolean)) {
       const m = line.match(/^(.+?)[\s,،-]+(\d+(?:\.\d+)?)\s*$/);
-      if (!m) continue;
+      if (!m) { badLines++; continue; }
       await saveItem({ id: uid(), category_id: catId, name: m[1].trim(), description: "", price: Number(m[2]), image_url: "", addons: [], spice: false, available: true, rating: 5 });
       n++;
     }
-    setBulk(""); reload(); flash(`تمت إضافة ${n} صنف ✅`);
+    if (n) setBulk(""); reload(); flash(`تمت إضافة ${n} صنف ✅` + (badLines ? ` — وتجاهلنا ${badLines} سطر بدون سعر صحيح` : ""));
   };
 
   return (
@@ -183,7 +189,7 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
               <td>{i.available ? "نعم" : "لا"}</td>
               <td><span className="row">
                 <button className="btn ghost small" onClick={() => setForm({ ...i })}>تعديل</button>
-                <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { await deleteItem(i.id); reload(); } }}>حذف</button>
+                <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { try { await deleteItem(i.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
               </span></td>
             </tr>))}</tbody></table></div>
       </section>
@@ -206,12 +212,12 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
         {cats.map((c) => (
           <div className="line-item" key={c.id}>
             <span style={{ flex: 1 }}><b>{c.name}</b> · {items.filter((i) => i.category_id === c.id).length} طبق</span>
-            <button className="btn danger small" onClick={async () => { if (confirm(`حذف قسم ${c.name} وأطباقه؟`)) { await deleteCategory(c.id); reload(); } }}>حذف</button>
+            <button className="btn danger small" onClick={async () => { if (confirm(`حذف قسم ${c.name} وأطباقه؟`)) { try { await deleteCategory(c.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
           </div>
         ))}
         <div className="row" style={{ marginTop: 14 }}>
           <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="اسم قسم جديد" />
-          <button className="btn small" onClick={async () => { if (newCat.trim()) { await saveCategory({ id: uid(), name: newCat.trim(), sort: cats.length + 1 }); setNewCat(""); reload(); flash("تمت إضافة القسم ✅"); } }}>إضافة قسم</button>
+          <button className="btn small" onClick={async () => { if (newCat.trim() && !cats.some((c) => c.name === newCat.trim())) { try { await saveCategory({ id: uid(), name: newCat.trim(), sort: cats.length + 1 }); setNewCat(""); reload(); flash("تمت إضافة القسم ✅"); } catch (e) { alert("تعذر إضافة القسم: " + (e instanceof Error ? e.message : "")); } } }}>إضافة قسم</button>
         </div>
       </section>
 
@@ -232,7 +238,7 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
             <input type="number" min="0" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} />
             <label>صورة الطبق</label>
             {form.image_url && <img src={form.image_url} alt="" style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 14 }} />}
-            <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setForm({ ...form, image_url: await uploadImage(f) }); }} />
+            <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, image_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الصورة"); } } }} />
             <label>رابط صورة (بديل عن الرفع)</label>
             <input value={form.image_url.startsWith("data:") ? "" : form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://…" dir="ltr" />
             <label>إضافات (سطر لكل إضافة: الاسم السعر)</label>
@@ -259,30 +265,29 @@ function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () 
       <div className="table-wrap"><table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
         <tbody>{zones.length === 0 && <tr><td colSpan={4} style={{ color: "var(--muted)" }}>لا مناطق توصيل بعد — أضف أول منطقة من الأسفل.</td></tr>}{zones.map((z) => (
           <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} ر.س</td><td>{z.min_order} ر.س</td>
-            <td><button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { await deleteZone(z.id); reload(); } }}>حذف</button></td></tr>
+            <td><button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { try { await deleteZone(z.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button></td></tr>
         ))}</tbody></table></div>
       <label>منطقة جديدة</label>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الحي" />
       <div className="row">
-        <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></span>
-        <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" value={min} onChange={(e) => setMin(Number(e.target.value))} /></span>
+        <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" min="0" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></span>
+        <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" min="0" value={min} onChange={(e) => setMin(Number(e.target.value))} /></span>
       </div>
-      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { if (name.trim()) { await saveZone({ id: uid(), name: name.trim(), fee, min_order: min }); setName(""); reload(); flash("تمت إضافة المنطقة ✅"); } }}>إضافة منطقة</button>
+      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { if (name.trim() && fee >= 0 && min >= 0) { try { await saveZone({ id: uid(), name: name.trim(), fee, min_order: min }); setName(""); reload(); flash("تمت إضافة المنطقة ✅"); } catch (e) { alert("تعذر إضافة المنطقة: " + (e instanceof Error ? e.message : "")); } } else alert("اكتب اسم المنطقة ورسومًا وحدًا أدنى صحيحين"); }}>إضافة منطقة</button>
     </section>
   );
 }
 
 function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: () => void; flash: (m: string) => void }) {
   const [s, setS] = useState(settings);
-  const [pin, setPin] = useState("");
-  return (
+    return (
     <section className="panel">
       <h2>إعدادات المطعم</h2>
       <label>شعار المطعم</label>
       {s.logo_url ? <img src={s.logo_url} alt="الشعار" style={{ height: 70, borderRadius: 14 }} />
         : <div className="note">الشعار الافتراضي: <b>&gt;_ issa</b> — ارفع شعار مطعمك ليحل محله.</div>}
       <input type="file" accept="image/*" style={{ marginTop: 10 }}
-        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setS({ ...s, logo_url: await uploadImage(f) }); }} />
+        onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setS({ ...s, logo_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الشعار"); } } }} />
       {s.logo_url && <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => setS({ ...s, logo_url: "" })}>إرجاع الشعار الافتراضي</button>}
       <label>اسم المطعم</label>
       <input value={s.restaurant_name} onChange={(e) => setS({ ...s, restaurant_name: e.target.value })} />
@@ -297,14 +302,8 @@ function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: 
       <label>العنوان</label>
       <input value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} />
       <label className="check"><input type="checkbox" checked={s.is_open} onChange={(e) => setS({ ...s, is_open: e.target.checked })} /> المطعم يستقبل طلبات الآن</label>
-      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { await saveSettings(s); reload(); flash("تم حفظ الإعدادات ✅"); }}>حفظ الإعدادات</button>
-      {!supabaseConfigured && <>
-        <label style={{ marginTop: 26 }}>تغيير كلمة مرور اللوحة (وضع التجربة)</label>
-        <div className="row">
-          <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="كلمة مرور جديدة (6+ خانات)" />
-          <button className="btn small" onClick={() => { if (pin.length >= 6) { localStorage.setItem("ros_admin_pin", pin); setPin(""); flash("تم تغيير كلمة المرور ✅"); } else alert("6 خانات فأكثر"); }}>تغيير</button>
-        </div>
-      </>}
+      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { if (!s.restaurant_name.trim()) return alert("اكتب اسم المطعم"); try { await saveSettings({ ...s, restaurant_name: s.restaurant_name.trim() }); reload(); flash("تم حفظ الإعدادات ✅"); } catch (e) { alert("تعذر حفظ الإعدادات: " + (e instanceof Error ? e.message : "")); } }}>حفظ الإعدادات</button>
+      <div className="note" style={{ marginTop: 18 }}>كلمات مرور المدير والكاشير تُضبط من متغيرات بيئة Vercel (ADMIN_PASSWORD و CASHIER_PASSWORD).</div>
     </section>
   );
 }

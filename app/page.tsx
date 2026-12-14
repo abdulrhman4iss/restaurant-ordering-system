@@ -6,7 +6,7 @@ import { useCart } from "@/lib/cart";
 import { getCategories, getItems, getSettings } from "@/lib/store";
 import type { Addon, Category, MenuItem, Settings } from "@/lib/types";
 
-const norm = (s: string) => s.replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").trim();
+const norm = (s: string) => s.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim().toLowerCase();
 
 export default function MenuPage() {
   const cart = useCart();
@@ -42,8 +42,8 @@ export default function MenuPage() {
 
   const shown = useMemo(() => items.filter((i) =>
     i.available &&
-    (q ? norm(i.name + " " + i.description).includes(norm(q)) : cat === "all" || i.category_id === cat)
-  ), [items, cat, q]);
+    (q ? norm(i.name + " " + i.description + " " + (cats.find((c) => c.id === i.category_id)?.name ?? "")).includes(norm(q)) : cat === "all" || i.category_id === cat)
+  ), [items, cats, cat, q]);
 
   const openItem = (i: MenuItem) => { setSel(i); setQty(1); setAddons([]); setSpice("بدون"); setNote(""); };
   const addToCart = () => {
@@ -85,9 +85,9 @@ export default function MenuPage() {
             <div className="grid">
               {shown.map((i, idx) => (
                 <article className="card" key={i.id} style={{ animationDelay: `${Math.min(idx, 8) * 45}ms` }}>
-                  {i.image_url && <img className="ph" src={i.image_url} alt={i.name} loading="lazy" />}
+                  {i.image_url && <img className="ph" src={i.image_url} alt={i.name} loading="lazy" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />}
                   <div className="bd">
-                    <div className="row between"><h3>{i.name}</h3><span className="badge">★ {i.rating}</span></div>
+                    <div className="row between"><h3>{i.name}</h3><span className="badge">★ {Number(i.rating).toFixed(1)}</span></div>
                     <p className="desc">{i.description}</p>
                     <div className="row between">
                       <span className="price">{i.price} ر.س</span>
@@ -139,7 +139,7 @@ export default function MenuPage() {
               <span className="qty">
                 <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="إنقاص الكمية">−</button>
                 <b>{qty}</b>
-                <button onClick={() => setQty(qty + 1)} aria-label="زيادة الكمية">+</button>
+                <button onClick={() => setQty(Math.min(99, qty + 1))} aria-label="زيادة الكمية">+</button>
               </span>
               <button className="btn" onClick={addToCart}>
                 أضف · {(sel.price + addons.reduce((s, a) => s + a.price, 0)) * qty} ر.س

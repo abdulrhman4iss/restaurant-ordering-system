@@ -24,10 +24,10 @@ function toE164(phone: string): string {
   return normalizePhone(phone);
 }
 
-let demoCode = "";
+let demoCode = ""; let demoPhone = ""; let demoExp = 0;
 export async function sendOtp(phone: string): Promise<{ demoCode?: string }> {
   if (demoOtp || !supabaseConfigured) {
-    demoCode = String(1000 + Math.floor(Math.random() * 9000));
+    demoCode = String(1000 + Math.floor(Math.random() * 9000)); demoPhone = normalizePhone(phone); demoExp = Date.now() + 5 * 60 * 1000;
     return { demoCode };
   }
   const { error } = await supabase().auth.signInWithOtp({ phone: toE164(phone) });
@@ -36,11 +36,11 @@ export async function sendOtp(phone: string): Promise<{ demoCode?: string }> {
 }
 export async function verifyOtp(phone: string, code: string): Promise<boolean> {
   if (demoOtp || !supabaseConfigured) {
-    if (code === demoCode && code.length === 4) { markVerified(phone); return true; }
+    if (code === demoCode && code.length === 4 && normalizePhone(phone) === demoPhone && Date.now() < demoExp) { demoCode = ""; markVerified(normalizePhone(phone)); return true; }
     return false;
   }
   const { error } = await supabase().auth.verifyOtp({ phone: toE164(phone), token: code, type: "sms" });
   if (error) return false;
-  markVerified(phone);
+  markVerified(normalizePhone(phone));
   return true;
 }

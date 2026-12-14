@@ -14,7 +14,7 @@ export default function Header() {
   useEffect(() => {
     getSettings().then(setS).catch(() => {});
     setDark(document.documentElement.dataset.theme === "dark");
-  }, []);
+  }, [pathname]);
   const toggleTheme = () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -34,7 +34,7 @@ export default function Header() {
       )}
       <div className="top-in">
         <Link href="/" className="row" style={{ gap: 12 }}>
-          <span className="logo">{s?.logo_url ? <img src={s.logo_url} alt="الشعار" /> : ">_ issa"}</span>
+          <span className="logo">{s?.logo_url ? <img src={s.logo_url} alt="الشعار" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} /> : ">_ issa"}</span>
           <span className="brand">
             <span className="brand-name">{s?.restaurant_name ?? "المطعم"}</span>
             <span className="brand-tag">{s?.tagline ?? ""}</span>
