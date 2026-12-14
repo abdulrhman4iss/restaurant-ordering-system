@@ -10,7 +10,8 @@ create table if not exists public.settings (
   logo_url text not null default '',
   phone text not null default '',
   address text not null default '',
-  is_open boolean not null default true
+  is_open boolean not null default true,
+  announcement text not null default '🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • برجر + بطاطس + مشروب بسعر خاص • اطلب الآن'
 );
 
 create table if not exists public.categories (
@@ -102,3 +103,8 @@ create policy "owner delete images" on storage.objects for delete to authenticat
   using (bucket_id = 'menu-images');
 
 insert into public.settings (id) values (1) on conflict (id) do nothing;
+
+-- Table privileges (RLS policies above still apply)
+grant select on public.settings, public.categories, public.menu_items, public.delivery_zones to anon, authenticated;
+grant select, insert on public.orders to anon;
+grant select, insert, update, delete on public.settings, public.categories, public.menu_items, public.delivery_zones, public.orders to authenticated;

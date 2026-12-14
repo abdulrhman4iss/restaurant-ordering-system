@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useCart } from "@/lib/cart";
 import { getSettings } from "@/lib/store";
@@ -7,6 +8,7 @@ import type { Settings } from "@/lib/types";
 
 export default function Header() {
   const { count } = useCart();
+  const pathname = usePathname();
   const [s, setS] = useState<Settings | null>(null);
   const [dark, setDark] = useState(false);
   useEffect(() => {
@@ -19,8 +21,17 @@ export default function Header() {
     localStorage.setItem("ros_theme", next);
     setDark(next === "dark");
   };
+  const announcement = s?.announcement?.trim();
   return (
     <header className="top">
+      {announcement && pathname !== "/admin" && (
+        <div className="marquee" role="note" aria-label={announcement}>
+          <div className="marquee-track">
+            <span dir="rtl">{announcement}</span>
+            <span dir="rtl" aria-hidden="true">{announcement}</span>
+          </div>
+        </div>
+      )}
       <div className="top-in">
         <Link href="/" className="row" style={{ gap: 12 }}>
           <span className="logo">{s?.logo_url ? <img src={s.logo_url} alt="الشعار" /> : ">_ issa"}</span>

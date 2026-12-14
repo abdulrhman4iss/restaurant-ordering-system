@@ -292,6 +292,10 @@ function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: 
       <input value={s.restaurant_name} onChange={(e) => setS({ ...s, restaurant_name: e.target.value })} />
       <label>عبارة تعريفية</label>
       <input value={s.tagline} onChange={(e) => setS({ ...s, tagline: e.target.value })} />
+      <label>شريط الإعلانات المتحرك (أعلى الموقع)</label>
+      <textarea rows={2} value={s.announcement ?? ""} onChange={(e) => setS({ ...s, announcement: e.target.value })}
+        placeholder="مثال: 🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • اطلب الآن" />
+      <div className="note" style={{ marginTop: 6 }}>يظهر متحركًا أعلى موقع العميل. اتركه فارغًا لإخفائه.</div>
       <label>جوال المطعم</label>
       <input value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} dir="ltr" style={{ textAlign: "right" }} />
       <label>العنوان</label>

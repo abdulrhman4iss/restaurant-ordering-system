@@ -20,9 +20,12 @@ function local<T>(key: string, seed: T): T {
 function saveLocal(key: string, value: unknown) { localStorage.setItem("ros_" + key, JSON.stringify(value)); }
 
 export async function getSettings(): Promise<Settings> {
-  if (!supabaseConfigured) return local("settings", seedSettings);
+  if (!supabaseConfigured) return { ...seedSettings, ...local("settings", seedSettings) };
   const { data } = await supabase().from("settings").select("*").eq("id", 1).single();
-  return (data as Settings) ?? seedSettings;
+  // Merge seed defaults: rows saved before the announcement column existed
+  // (or before migration 0002 runs) still show the default announcement.
+  // An explicitly cleared announcement ("") is respected and hides the bar.
+  return data ? { ...seedSettings, ...(data as Settings), announcement: (data as Settings).announcement ?? seedSettings.announcement } : seedSettings;
 }
 export async function saveSettings(s: Settings) {
   if (!supabaseConfigured) return saveLocal("settings", s);

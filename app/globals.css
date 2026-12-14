@@ -47,6 +47,12 @@ button{font:inherit}
 header.top{position:sticky;top:0;z-index:30;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   background:rgba(255,248,241,.86);border-bottom:1px solid var(--line)}
 html[data-theme="dark"] header.top{background:rgba(23,17,13,.86)}
+.marquee{direction:ltr;overflow:hidden;background:linear-gradient(90deg,#e65100,var(--brand2),#e65100);
+  color:#fff;font-size:13.5px;font-weight:600;line-height:1.5}
+.marquee-track{display:flex;width:max-content;will-change:transform;animation:marquee 24s linear infinite}
+.marquee:hover .marquee-track,.marquee:focus-within .marquee-track{animation-play-state:paused}
+.marquee-track span{white-space:nowrap;padding:6px 28px}
+@keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .top-in{max-width:1120px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px}
 .logo{font-weight:700;font-size:20px;letter-spacing:.4px;white-space:nowrap}
 .logo img{height:42px;width:42px;object-fit:cover;border-radius:12px;vertical-align:middle;display:block}
@@ -208,5 +214,8 @@ footer{text-align:center;color:var(--muted);padding:24px 16px calc(34px + env(sa
 
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
+  .marquee-track{animation:none;width:auto;justify-content:center}
+  .marquee-track span{white-space:normal;text-align:center}
+  .marquee-track span[aria-hidden="true"]{display:none}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
