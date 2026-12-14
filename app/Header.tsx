@@ -24,7 +24,7 @@ export default function Header() {
   const announcement = s?.announcement?.trim();
   return (
     <header className="top">
-      {announcement && pathname !== "/admin" && pathname !== "/cashier" && (
+      {announcement && pathname !== "/admin" && pathname !== "/cashier" && pathname !== "/dashboard" && (
         <div className="marquee" role="note" aria-label={announcement}>
           <div className="marquee-track">
             <span dir="rtl">{announcement}</span>
@@ -43,6 +43,7 @@ export default function Header() {
         <div className="spacer" />
         <button className="btn ghost small" onClick={toggleTheme}
           aria-label={dark ? "الوضع النهاري" : "الوضع الليلي"}>{dark ? "☀️" : "🌙"}</button>
+        <Link href="/dashboard" className="btn ghost small" aria-label="لوحات التحكم">🔐<span className="hide-sm"> لوحات التحكم</span></Link>
         <Link href="/track" className="btn ghost small">طلباتي</Link>
         <Link href="/checkout" className="btn small">السلة{count ? ` (${count})` : ""}</Link>
       </div>

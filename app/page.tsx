@@ -99,7 +99,7 @@ export default function MenuPage() {
             </div>
           )}
       </main>
-      <footer>© issa — نظام طلبات المطاعم</footer>
+      <footer>© issa — نظام طلبات المطاعم · <Link href="/dashboard">لوحات التحكم</Link></footer>
 
       {cart.count > 0 && (
         <div className="cartbar">
