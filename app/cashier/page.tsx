@@ -23,6 +23,7 @@ export default function CashierPage() {
   const [loading, setLoading] = useState(true);
   const [alert, setAlert] = useState("");
   const [sound, setSound] = useState(true);
+  const [busyId, setBusyId] = useState("");
   const knownNew = useRef<Set<string> | null>(null);
   const soundRef = useRef(true);
   soundRef.current = sound;
@@ -72,7 +73,7 @@ export default function CashierPage() {
     await fetch("/api/cashier/login", { method: "DELETE" }).catch(() => {});
     knownNew.current = null; setAuthed(false); setRole(null);
   };
-  const act = async (o: Order, s: OrderStatus) => { try { await updateOrderStatus(o.id, s); reload(); } catch (e) { window.alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); } };
+  const act = async (o: Order, s: OrderStatus) => { if (busyId) return; setBusyId(o.id); try { await updateOrderStatus(o.id, s); await reload(); } catch (e) { window.alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); } finally { setBusyId(""); } };
 
   if (!authed) return (
     <>
@@ -122,9 +123,9 @@ export default function CashierPage() {
         <div className="row between" style={{ marginTop: 8 }}>
           <b>{o.total} ر.س كاش</b>
           <span className="row">
-            {next && <button className="btn small" onClick={() => act(o, next.to)}>{next.label}</button>}
+            {next && <button className="btn small" disabled={busyId === o.id} onClick={() => act(o, next.to)}>{next.label}</button>}
             {!["delivered", "cancelled"].includes(o.status) &&
-              <button className="btn danger small"
+              <button className="btn danger small" disabled={busyId === o.id}
                 onClick={() => confirm(`إلغاء الطلب ${o.code}؟`) && act(o, "cancelled")}>إلغاء</button>}
           </span>
         </div>

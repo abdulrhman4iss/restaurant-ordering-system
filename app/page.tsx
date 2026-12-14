@@ -6,7 +6,12 @@ import { useCart } from "@/lib/cart";
 import { getCategories, getItems, getSettings } from "@/lib/store";
 import type { Addon, Category, MenuItem, Settings } from "@/lib/types";
 
-const norm = (s: string) => s.replace(/[\u064B-\u0652\u0640]/g, "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي").trim().toLowerCase();
+const norm = (s: string) => s
+  .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+  .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+  .replace(/[إأآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/ؤ/g, "و").replace(/ئ/g, "ي").replace(/ک/g, "ك").replace(/ی/g, "ي")
+  .replace(/\s+/g, " ").trim().toLowerCase();
 
 export default function MenuPage() {
   const cart = useCart();
@@ -40,10 +45,12 @@ export default function MenuPage() {
     return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
   }, [sel]);
 
-  const shown = useMemo(() => items.filter((i) =>
-    i.available &&
-    (q ? norm(i.name + " " + i.description + " " + (cats.find((c) => c.id === i.category_id)?.name ?? "")).includes(norm(q)) : cat === "all" || i.category_id === cat)
-  ), [items, cats, cat, q]);
+  const shown = useMemo(() => items.filter((i) => {
+    if (!i.available) return false;
+    if (!q.trim()) return cat === "all" || i.category_id === cat;
+    const hay = norm(i.name + " " + i.description + " " + (cats.find((c) => c.id === i.category_id)?.name ?? ""));
+    return norm(q).split(" ").filter(Boolean).every((w) => hay.includes(w));
+  }), [items, cats, cat, q]);
 
   const openItem = (i: MenuItem) => { setSel(i); setQty(1); setAddons([]); setSpice("بدون"); setNote(""); };
   const addToCart = () => {
@@ -111,7 +118,7 @@ export default function MenuPage() {
         <div className="modal-bg" onClick={() => setSel(null)}>
           <div className="modal" role="dialog" aria-modal="true" aria-label={sel.name} onClick={(e) => e.stopPropagation()}>
             <button className="close" onClick={() => setSel(null)} aria-label="إغلاق">✕</button>
-            {sel.image_url && <img src={sel.image_url} alt={sel.name} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
+            {sel.image_url && <img src={sel.image_url} alt={sel.name} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
             <h2 style={{ marginBottom: 4 }}>{sel.name}</h2>
             <p style={{ color: "var(--muted)", marginTop: 0 }}>{sel.description}</p>
             <div className="price">{sel.price} ر.س</div>
@@ -134,14 +141,14 @@ export default function MenuPage() {
               </div>
             </>}
             <label>ملاحظة (اختياري)</label>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="مثال: بدون بصل" />
+            <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="مثال: بدون بصل" />
             <div className="row between" style={{ marginTop: 18 }}>
               <span className="qty">
                 <button onClick={() => setQty(Math.max(1, qty - 1))} aria-label="إنقاص الكمية">−</button>
                 <b>{qty}</b>
                 <button onClick={() => setQty(Math.min(99, qty + 1))} aria-label="زيادة الكمية">+</button>
               </span>
-              <button className="btn" onClick={addToCart}>
+              <button className="btn" onClick={addToCart} disabled={settings ? !settings.is_open : false}>
                 أضف · {(sel.price + addons.reduce((s, a) => s + a.price, 0)) * qty} ر.س
               </button>
             </div>

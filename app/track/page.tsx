@@ -15,12 +15,15 @@ function TrackInner() {
 
   useEffect(() => {
     const load = async () => {
-      if (id) setOrder(await getOrder(id));
-      let ids: string[] = [];
-      try { ids = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]"); } catch { ids = []; }
-      const orders = (await Promise.all(ids.slice(0, 20).map(getOrder))).filter(Boolean) as Order[];
-      setMine(orders);
-      setLoaded(true);
+      try {
+        if (id) setOrder(await getOrder(id).catch(() => null));
+        let ids: string[] = [];
+        try { const raw = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
+          ids = Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : []; } catch { ids = []; }
+        const orders = (await Promise.all(ids.slice(0, 20).map((x) => getOrder(x).catch(() => null))))
+          .filter(Boolean) as Order[];
+        setMine(orders);
+      } finally { setLoaded(true); }
     };
     load();
     return subscribeOrders(load);

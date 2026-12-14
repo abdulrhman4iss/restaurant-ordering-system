@@ -48,11 +48,11 @@ button{font:inherit}
 header.top{position:sticky;top:0;z-index:30;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
   background:rgba(255,248,241,.86);border-bottom:1px solid var(--line)}
 html[data-theme="dark"] header.top{background:rgba(23,17,13,.86)}
-.marquee{direction:ltr;overflow:hidden;background:linear-gradient(90deg,#e65100,var(--brand2),#e65100);
+.marquee{direction:ltr;overflow:hidden;background:linear-gradient(90deg,#bf360c,#d84315,#bf360c);
   color:#fff;font-size:13.5px;font-weight:600;line-height:1.5}
 .marquee-track{display:flex;width:max-content;will-change:transform;animation:marquee 24s linear infinite}
 .marquee:hover .marquee-track,.marquee:focus-within .marquee-track{animation-play-state:paused}
-.marquee-track span{white-space:nowrap;padding:6px 28px}
+.marquee-track span{white-space:nowrap;padding:6px 28px;min-width:min(520px,90vw);text-align:center}
 @keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
 .top-in{max-width:1120px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:10px}
 .logo{font-weight:700;font-size:20px;letter-spacing:.4px;white-space:nowrap}
@@ -70,7 +70,7 @@ html[data-theme="dark"] header.top{background:rgba(23,17,13,.86)}
 
 /* ============ Buttons / touch ============ */
 .btn{display:inline-flex;align-items:center;gap:8px;justify-content:center;
-  background:linear-gradient(135deg,var(--brand2),#e65100);color:#fff;border:0;border-radius:14px;
+  background:linear-gradient(135deg,#d84315,#bf360c);color:#fff;border:0;border-radius:14px;
   padding:12px 20px;font-weight:600;cursor:pointer;min-height:48px;
   -webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:transform .16s var(--ease),opacity .16s,box-shadow .2s}
@@ -101,7 +101,7 @@ label{font-size:14px;font-weight:600;display:block;margin:14px 0 6px}
   -webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:transform .16s var(--ease),background .22s,color .22s}
 .chip:active{transform:scale(.95)}
-.chip.on{background:linear-gradient(135deg,var(--brand2),#e65100);color:#fff;border-color:transparent}
+.chip.on{background:linear-gradient(135deg,#d84315,#bf360c);color:#fff;border-color:transparent}
 
 /* ============ Cards / grid ============ */
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:16px;margin-top:20px}
@@ -176,7 +176,7 @@ label{font-size:14px;font-weight:600;display:block;margin:14px 0 6px}
   -webkit-tap-highlight-color:transparent;touch-action:manipulation;
   transition:transform .16s var(--ease),background .22s,color .22s}
 .tabs button:active{transform:scale(.95)}
-.tabs button.on{background:linear-gradient(135deg,var(--brand2),#e65100);color:#fff;border-color:transparent}
+.tabs button.on{background:linear-gradient(135deg,#d84315,#bf360c);color:#fff;border-color:transparent}
 .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -4px;padding:0 4px}
 table{width:100%;border-collapse:collapse;min-width:520px}
 th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:middle}
@@ -244,3 +244,7 @@ footer{text-align:center;color:var(--muted);padding:24px 16px calc(34px + env(sa
   .marquee-track span[aria-hidden="true"]{display:none}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+.card,.panel,.modal,.line-item{overflow-wrap:anywhere}
+.top-in .btn{flex:none;white-space:nowrap}
+@media(max-width:380px){.brand-name{display:none}.logo{font-size:15px}}

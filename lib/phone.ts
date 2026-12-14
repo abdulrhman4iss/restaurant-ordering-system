@@ -21,7 +21,7 @@ export function normalizePhone(value: string): string {
 export function isValidPhone(value: string): boolean {
   const phone = normalizePhone(value);
   if (phone.startsWith("+")) return /^\+[1-9]\d{6,14}$/.test(phone); // 7–15 digits total
-  return /^\d{7,15}$/.test(phone); // local number, any country
+  return /^\d{7,15}$/.test(phone) && !/^0+$/.test(phone); // local, any country
 }
 
 /** Keep only characters that can appear in a phone number while typing. */

@@ -102,27 +102,33 @@ export async function deleteZone(id: string) {
   await api("deleteZone", { id });
 }
 
-export async function createOrder(o: Omit<Order, "id" | "code" | "created_at" | "status">): Promise<Order> {
+export async function createOrder(o: Omit<Order, "id" | "code" | "created_at" | "status">,
+  meta?: { id: string; code: string }): Promise<Order> {
   const order: Order = {
-    ...o, id: uid(), status: "new", created_at: new Date().toISOString(),
-    code: "طلب-" + Date.now().toString(36).toUpperCase().slice(-6),
+    ...o, id: meta?.id ?? uid(), status: "new", created_at: new Date().toISOString(),
+    code: meta?.code ?? "طلب-" + Date.now().toString(36).toUpperCase().slice(-6),
   };
   if (!supabaseConfigured) {
     const all = local<Order[]>("orders", []);
+    const existing = all.find((x) => x.id === order.id);
+    if (existing) return existing; // duplicate submit / retry
     all.unshift(order); saveLocal("orders", all);
     return order;
   }
   const d = await api("createOrder", order);
   return d.data as Order;
 }
-const normOrder = (o: Order): Order => ({ ...o, subtotal: money(o.subtotal), delivery_fee: money(o.delivery_fee), total: money(o.total) });
+const normOrder = (o: Order): Order => ({ ...o, subtotal: money(o.subtotal), delivery_fee: money(o.delivery_fee), total: money(o.total),
+  lines: (Array.isArray(o.lines) ? o.lines : []).map((l) => ({ ...l, price: money(l.price), qty: Number(l.qty) || 1,
+    addons: (Array.isArray(l.addons) ? l.addons : []).filter((a) => a && typeof a.name === "string")
+      .map((a) => ({ name: a.name, price: money(a.price) })) })) });
 export async function getOrders(): Promise<Order[]> {
-  if (!supabaseConfigured) return local<Order[]>("orders", []);
+  if (!supabaseConfigured) return local<Order[]>("orders", []).map(normOrder);
   const d = await api("listOrders");
   return ((d.data ?? []) as Order[]).map(normOrder);
 }
 export async function getOrder(id: string): Promise<Order | null> {
-  if (!supabaseConfigured) return local<Order[]>("orders", []).find((o) => o.id === id) ?? null;
+  if (!supabaseConfigured) { const o = local<Order[]>("orders", []).find((x) => x.id === id); return o ? normOrder(o) : null; }
   const { data, error } = await supabase().from("orders").select("*").eq("id", id).single();
   if (error) { if ((error as any).code === "PGRST116") return null; throw error; }
   return data ? normOrder(data as Order) : null;

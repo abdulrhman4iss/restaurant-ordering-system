@@ -1,4 +1,4 @@
-import { normalizePhone } from "./phone";
+import { normalizePhone, toLatinDigits } from "./phone";
 import { demoOtp, supabase, supabaseConfigured } from "./supabase";
 
 /**
@@ -24,10 +24,11 @@ function toE164(phone: string): string {
   return normalizePhone(phone);
 }
 
-let demoCode = ""; let demoPhone = ""; let demoExp = 0;
+let demoCode = ""; let demoPhone = ""; let demoExp = 0; let demoTries = 0;
 export async function sendOtp(phone: string): Promise<{ demoCode?: string }> {
   if (demoOtp || !supabaseConfigured) {
-    demoCode = String(1000 + Math.floor(Math.random() * 9000)); demoPhone = normalizePhone(phone); demoExp = Date.now() + 5 * 60 * 1000;
+    const buf = new Uint32Array(1); crypto.getRandomValues(buf);
+    demoCode = String(1000 + (buf[0] % 9000)); demoPhone = normalizePhone(phone); demoExp = Date.now() + 5 * 60 * 1000; demoTries = 0;
     return { demoCode };
   }
   const { error } = await supabase().auth.signInWithOtp({ phone: toE164(phone) });
@@ -36,7 +37,11 @@ export async function sendOtp(phone: string): Promise<{ demoCode?: string }> {
 }
 export async function verifyOtp(phone: string, code: string): Promise<boolean> {
   if (demoOtp || !supabaseConfigured) {
-    if (code === demoCode && code.length === 4 && normalizePhone(phone) === demoPhone && Date.now() < demoExp) { demoCode = ""; markVerified(normalizePhone(phone)); return true; }
+    const c = toLatinDigits(code).replace(/\D/g, "");
+    if (!demoCode || Date.now() >= demoExp) { demoCode = ""; return false; }
+    if (normalizePhone(phone) !== demoPhone) return false;
+    if (c === demoCode && c.length === 4) { demoCode = ""; demoTries = 0; markVerified(normalizePhone(phone)); return true; }
+    if (++demoTries >= 5) demoCode = ""; // brute-force guard: must resend
     return false;
   }
   const { error } = await supabase().auth.verifyOtp({ phone: toE164(phone), token: code, type: "sms" });

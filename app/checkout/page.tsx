@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Header from "../Header";
 import { lineTotal, useCart } from "@/lib/cart";
 import { sendOtp, verifiedPhone, verifyOtp } from "@/lib/otp";
@@ -24,11 +24,13 @@ export default function CheckoutPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [alreadyVerified, setAlreadyVerified] = useState(false);
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState<boolean | null>(null);
+  const busyRef = useRef(false);
+  const orderMeta = useRef<{ id: string; code: string } | null>(null);
 
   const [zonesLoading, setZonesLoading] = useState(true);
   useEffect(() => {
-    getSettings().then((x) => setIsOpen(x.is_open)).catch(() => {});
+    getSettings().then((x) => setIsOpen(x.is_open)).catch(() => setError("تعذّر التحقق من حالة المطعم، حدّث الصفحة"));
     getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); })
       .catch(() => setError("تعذّر تحميل مناطق التوصيل"))
       .finally(() => setZonesLoading(false));
@@ -41,6 +43,7 @@ export default function CheckoutPage() {
   const total = cart.subtotal + fee;
 
   const validate = (): string => {
+    if (isOpen === null) return "لحظة، نتحقق من حالة المطعم…";
     if (!isOpen) return "المطعم مغلق حاليًا، نستقبل طلباتكم وقت الدوام";
     if (cart.lines.length === 0) return "السلة فارغة";
     if (!name.trim()) return "اكتب الاسم";
@@ -54,8 +57,11 @@ export default function CheckoutPage() {
   };
 
   const placeOrder = async () => {
-    if (busy) return;
-    setBusy(true); setError("");
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setError("");
+    if (!orderMeta.current) orderMeta.current = {
+      id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
+      code: "طلب-" + Date.now().toString(36).toUpperCase().slice(-6) };
     try {
       const order = await createOrder({
         type, customer_name: name.trim(), customer_phone: normalizePhone(phone),
@@ -63,18 +69,22 @@ export default function CheckoutPage() {
         zone_id: type === "delivery" ? zoneId : null,
         lines: cart.lines, subtotal: cart.subtotal, delivery_fee: fee, total,
         payment: "cash",
-      });
-      const mine: string[] = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
-      localStorage.setItem("ros_my_orders", JSON.stringify([order.id, ...mine]));
+      }, orderMeta.current);
+      try {
+        const raw = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
+        const mine: string[] = Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
+        localStorage.setItem("ros_my_orders", JSON.stringify([order.id, ...mine.filter((x) => x !== order.id)].slice(0, 50)));
+      } catch { /* order already placed; tracking link still works */ }
+      orderMeta.current = null;
       cart.clear();
       router.push(`/track?id=${order.id}`);
     } catch (e) {
       setError("تعذر إرسال الطلب، حاول مرة أخرى. " + (e instanceof Error ? e.message : ""));
-    } finally { setBusy(false); }
+    } finally { busyRef.current = false; setBusy(false); }
   };
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || busyRef.current) return;
     const v = validate();
     if (v) return setError(v);
     setError("");
@@ -89,6 +99,8 @@ export default function CheckoutPage() {
   };
 
   const confirmCode = async () => {
+    if (busy || busyRef.current) return;
+    if (!code.trim()) return setError("اكتب كود التحقق");
     setBusy(true); setError("");
     const ok = await verifyOtp(normalizePhone(phone), code.trim());
     if (!ok) { setBusy(false); return setError("الكود غير صحيح أو انتهت صلاحيته، تأكد وحاول مرة أخرى"); }
@@ -101,6 +113,7 @@ export default function CheckoutPage() {
       <Header />
       <main className="wrap">
         <h1 style={{ marginTop: 26 }}>إتمام الطلب</h1>
+        {isOpen === false && <div className="err" style={{ marginBottom: 14 }}>المطعم مغلق حاليًا، نستقبل طلباتكم وقت الدوام.</div>}
         {cart.lines.length === 0 ? (
           <div className="empty">سلتك فارغة<br /><br /><Link href="/" className="btn">تصفح المنيو</Link></div>
         ) : (
@@ -132,7 +145,7 @@ export default function CheckoutPage() {
                 <button className={type === "pickup" ? "on" : ""} onClick={() => setType("pickup")}>🏪 استلام من الفرع</button>
               </div>
               <label>الاسم</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" autoComplete="name" />
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" autoComplete="name" maxLength={80} />
               <label>رقم الجوال</label>
               <input value={phone} onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))} placeholder="+966 5x xxx xxxx أو رقم بلدك" inputMode="tel" autoComplete="tel" maxLength={20} dir="ltr" style={{ textAlign: "right" }} />
               {alreadyVerified && verifiedPhone() === normalizePhone(phone)
@@ -146,7 +159,7 @@ export default function CheckoutPage() {
                   {zones.map((z) => <option key={z.id} value={z.id}>{z.name} — رسوم {z.fee} ر.س · حد أدنى {z.min_order} ر.س</option>)}
                 </select>}
                 <label>العنوان بالتفصيل</label>
-                <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، رقم المبنى، علامة مميزة" rows={2} />
+                <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، رقم المبنى، علامة مميزة" rows={2} maxLength={300} />
               </>}
               <label>الدفع</label>
               <div className="note">💵 الدفع كاش {type === "delivery" ? "عند استلام الطلب" : "عند الاستلام من الفرع"}</div>

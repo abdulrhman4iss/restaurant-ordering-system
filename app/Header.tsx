@@ -11,8 +11,9 @@ export default function Header() {
   const pathname = usePathname();
   const [s, setS] = useState<Settings | null>(null);
   const [dark, setDark] = useState(false);
+  const [logoBad, setLogoBad] = useState(false);
   useEffect(() => {
-    getSettings().then(setS).catch(() => {});
+    getSettings().then((x) => { setS(x); setLogoBad(false); }).catch(() => {});
     setDark(document.documentElement.dataset.theme === "dark");
   }, [pathname]);
   const toggleTheme = () => {
@@ -26,15 +27,16 @@ export default function Header() {
     <header className="top">
       {announcement && (pathname === "/" || pathname === "/checkout" || pathname === "/track") && (
         <div className="marquee" role="note" aria-label={announcement}>
-          <div className="marquee-track">
-            <span dir="rtl">{announcement}</span>
-            <span dir="rtl" aria-hidden="true">{announcement}</span>
+          <div className="marquee-track" style={{ animationDuration: `${Math.min(70, Math.max(20, announcement.length / 4))}s` }}>
+            {[0, 1, 2, 3, 4, 5].map((n) => (
+              <span key={n} dir="rtl" aria-hidden={n > 0 || undefined}>{announcement}</span>
+            ))}
           </div>
         </div>
       )}
       <div className="top-in">
         <Link href="/" className="row" style={{ gap: 12 }}>
-          <span className="logo">{s?.logo_url ? <img src={s.logo_url} alt="الشعار" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} /> : ">_ issa"}</span>
+          <span className="logo">{s?.logo_url && !logoBad ? <img src={s.logo_url} alt="الشعار" onError={() => setLogoBad(true)} /> : ">_ issa"}</span>
           <span className="brand">
             <span className="brand-name">{s?.restaurant_name ?? "المطعم"}</span>
             <span className="brand-tag">{s?.tagline ?? ""}</span>

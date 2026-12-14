@@ -7,6 +7,7 @@ import type { Settings } from "@/lib/types";
 
 export default function DashboardPage() {
   const [s, setS] = useState<Settings | null>(null);
+  const [logoBad, setLogoBad] = useState(false);
   useEffect(() => { getSettings().then(setS).catch(() => {}); }, []);
 
   return (
@@ -15,7 +16,7 @@ export default function DashboardPage() {
       <main className="wrap dash-wrap">
         <section className="hero dash-hero">
           <div className="dash-logo">
-            {s?.logo_url ? <img src={s.logo_url} alt="شعار المطعم" /> : <span dir="ltr">&gt;_ issa</span>}
+            {s?.logo_url && !logoBad ? <img src={s.logo_url} alt="شعار المطعم" onError={() => setLogoBad(true)} /> : <span dir="ltr">&gt;_ issa</span>}
           </div>
           <h1>{s?.restaurant_name ?? "المطعم"}</h1>
           <p>اختر لوحة التحكم، وبعدها ادخل كلمة السر الخاصة بها.</p>
