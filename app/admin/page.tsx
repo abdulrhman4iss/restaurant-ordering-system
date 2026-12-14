@@ -12,6 +12,7 @@ import {
   type Order, type OrderStatus, type Settings,
 } from "@/lib/types";
 import { clampDiscount, discountedPrice, fmtPct } from "@/lib/price";
+import { CURRENCY_PRESETS, DEFAULT_CURRENCY, isValidCurrency, sanitizeCurrency } from "@/lib/currency";
 
 type Tab = "orders" | "kitchen" | "menu" | "zones" | "settings";
 const nextStatus = (o: Order): OrderStatus | null => {
@@ -82,6 +83,7 @@ export default function AdminPage() {
 
   const today = orders.filter((o) => new Date(o.created_at).toDateString() === new Date().toDateString() && o.status !== "cancelled");
   const revenue = today.reduce((s, o) => s + Number(o.total), 0);
+  const currency = sanitizeCurrency(settings?.currency ?? DEFAULT_CURRENCY);
 
   return (
     <>
@@ -95,7 +97,7 @@ export default function AdminPage() {
         <div className="stat-grid">
           <div className="stat"><b>{orders.filter((o) => o.status === "new").length}</b>طلبات جديدة</div>
           <div className="stat"><b>{today.length}</b>طلبات اليوم</div>
-          <div className="stat"><b>{revenue} ر.س</b>مبيعات اليوم</div>
+          <div className="stat"><b>{revenue} {currency}</b>مبيعات اليوم</div>
           <div className="stat"><b>{items.length}</b>صنف في المنيو</div>
         </div>
         {msg && <div className="okbox" role="status" style={{ marginTop: 16 }}>{msg}</div>}
@@ -108,10 +110,10 @@ export default function AdminPage() {
         {loading ? <div className="empty"><span className="spin" /> جاري تحميل بيانات المطعم…</div> : <>
         {(tab === "orders" || tab === "kitchen") && (
           <OrdersTab orders={tab === "kitchen" ? orders.filter((o) => ["new", "preparing", "ready"].includes(o.status)) : orders}
-            kitchen={tab === "kitchen"} reload={reload} />
+            kitchen={tab === "kitchen"} reload={reload} currency={currency} />
         )}
-        {tab === "menu" && <MenuTab cats={cats} items={items} reload={reload} flash={flash} />}
-        {tab === "zones" && <ZonesTab zones={zones} reload={reload} flash={flash} />}
+        {tab === "menu" && <MenuTab cats={cats} items={items} reload={reload} flash={flash} currency={currency} />}
+        {tab === "zones" && <ZonesTab zones={zones} reload={reload} flash={flash} currency={currency} />}
         {tab === "settings" && (settings ? <SettingsTab settings={settings} reload={reload} flash={flash} /> : <div className="empty" role="alert">تعذّر تحميل الإعدادات، حدّث الصفحة.</div>)}
         </>}
       </main>
@@ -120,7 +122,7 @@ export default function AdminPage() {
   );
 }
 
-function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: boolean; reload: () => void }) {
+function OrdersTab({ orders, kitchen, reload, currency }: { orders: Order[]; kitchen: boolean; reload: () => void; currency: string }) {
   const [busyId, setBusyId] = useState("");
   const act = async (o: Order, s: OrderStatus) => { if (busyId) return; setBusyId(o.id);
     try { await updateOrderStatus(o.id, s); reload(); } catch (e) { alert("تعذر تحديث الطلب: " + (e instanceof Error ? e.message : "")); }
@@ -143,7 +145,7 @@ function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: bool
         </div>
       ))}
       <div className="row between" style={{ marginTop: 8 }}>
-        <b>{o.total} ر.س كاش</b>
+        <b>{o.total} {currency} كاش</b>
         <span className="row">
           {nextStatus(o) && <button className="btn small" disabled={busyId === o.id} onClick={() => act(o, nextStatus(o)!)}>
             {o.status === "new" ? "قبول وبدء التحضير" : STATUS_LABELS[nextStatus(o)!]}</button>}
@@ -158,7 +160,7 @@ function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: bool
     : <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(min(320px,100%),1fr))" }}>{orders.map(card)}</div>;
 }
 
-function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: MenuItem[]; reload: () => void; flash: (m: string) => void }) {
+function MenuTab({ cats, items, reload, flash, currency }: { cats: Category[]; items: MenuItem[]; reload: () => void; flash: (m: string) => void; currency: string }) {
   const [form, setForm] = useState<MenuItem | null>(null);
   const [bulk, setBulk] = useState("");
   const [bulkCat, setBulkCat] = useState("");
@@ -229,9 +231,9 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
               <tbody>{list.length === 0 && <tr><td colSpan={6} style={{ color: "var(--muted)" }}>لا أطباق في هذا القسم بعد.</td></tr>}{list.map((i) => (
                 <tr key={i.id}>
                   <td><b>{i.name}</b>{i.description && <div style={{ color: "var(--muted)", fontSize: 13 }}>{i.description}</div>}</td>
-                  <td>{clampDiscount(i.discount_percent) > 0 ? <span className="old-price">{i.price} ر.س</span> : `${i.price} ر.س`}</td>
+                  <td>{clampDiscount(i.discount_percent) > 0 ? <span className="old-price">{i.price} {currency}</span> : `${i.price} ${currency}`}</td>
                   <td>{clampDiscount(i.discount_percent) > 0 ? <span className="discount-badge">خصم {fmtPct(i.discount_percent)}%</span> : "—"}</td>
-                  <td><b>{discountedPrice(i.price, i.discount_percent)} ر.س</b></td>
+                  <td><b>{discountedPrice(i.price, i.discount_percent)} {currency}</b></td>
                   <td>{i.available ? "نعم" : "لا"}</td>
                   <td><span className="row">
                     <button className="btn ghost small" onClick={() => setForm({ ...i, discount_percent: clampDiscount(i.discount_percent) })}>تعديل</button>
@@ -298,15 +300,15 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
             <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <label>السعر قبل الخصم (ر.س)</label>
+            <label>السعر قبل الخصم ({currency})</label>
             <input type="number" min="0" step="0.01" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(toLatinDigits(e.target.value)) })} />
             <label>نسبة الخصم (%) — 0 بدون خصم</label>
             <input type="number" min="0" max="100" step="1" value={form.discount_percent || ""} placeholder="0"
               onChange={(e) => setForm({ ...form, discount_percent: e.target.value === "" ? 0 : Number(toLatinDigits(e.target.value)) })} />
             {form.price > 0 && <div className="note" style={{ marginTop: 10 }}>
               {clampDiscount(form.discount_percent) > 0
-                ? <>السعر للعميل: <span className="old-price">{form.price} ر.س</span> <b>{discountedPrice(form.price, form.discount_percent)} ر.س</b> <span className="discount-badge">خصم {fmtPct(form.discount_percent)}%</span></>
-                : <>السعر للعميل: <b>{form.price} ر.س</b> (بدون خصم)</>}
+                ? <>السعر للعميل: <span className="old-price">{form.price} {currency}</span> <b>{discountedPrice(form.price, form.discount_percent)} {currency}</b> <span className="discount-badge">خصم {fmtPct(form.discount_percent)}%</span></>
+                : <>السعر للعميل: <b>{form.price} {currency}</b> (بدون خصم)</>}
             </div>}
             <label>صورة الطبق</label>
             {form.image_url && <img src={form.image_url} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 14 }} />}
@@ -329,28 +331,30 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
   );
 }
 
-function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () => void; flash: (m: string) => void }) {
+function ZonesTab({ zones, reload, flash, currency }: { zones: DeliveryZone[]; reload: () => void; flash: (m: string) => void; currency: string }) {
   const [editing, setEditing] = useState<DeliveryZone | null>(null);
-  const [name, setName] = useState(""); const [fee, setFee] = useState(10); const [min, setMin] = useState(30);
-  const startEdit = (z: DeliveryZone) => { setEditing(z); setName(z.name); setFee(z.fee); setMin(z.min_order); };
-  const reset = () => { setEditing(null); setName(""); setFee(10); setMin(30); };
+  const [name, setName] = useState(""); const [fee, setFee] = useState(10); const [min, setMin] = useState(30); const [eta, setEta] = useState(30);
+  const startEdit = (z: DeliveryZone) => { setEditing(z); setName(z.name); setFee(z.fee); setMin(z.min_order); setEta(z.eta_minutes ?? 30); };
+  const reset = () => { setEditing(null); setName(""); setFee(10); setMin(30); setEta(30); };
   const save = async () => {
     const nm = name.trim().replace(/\s+/g, " ");
     if (!nm || !Number.isFinite(fee) || !Number.isFinite(min) || fee < 0 || min < 0)
       return alert("اكتب اسم المنطقة ورسومًا وحدًا أدنى صحيحين");
+    if (!Number.isInteger(eta) || eta < 5 || eta > 180)
+      return alert("وقت التوصيل المتوقع يجب أن يكون بين 5 و 180 دقيقة");
     if (zones.some((z) => z.id !== editing?.id && z.name.trim() === nm)) return alert("هذه المنطقة موجودة أصلًا");
     try {
       await saveZone({ id: editing?.id ?? uid(), name: nm,
-        fee: Math.round(fee * 100) / 100, min_order: Math.round(min * 100) / 100 });
+        fee: Math.round(fee * 100) / 100, min_order: Math.round(min * 100) / 100, eta_minutes: eta });
       flash(editing ? "تم تعديل المنطقة ✅" : "تمت إضافة المنطقة ✅"); reset(); reload();
     } catch (e) { alert("تعذر حفظ المنطقة: " + (e instanceof Error ? e.message : "")); }
   };
   return (
     <section className="panel">
       <h2>مناطق التوصيل ({zones.length})</h2>
-      <div className="table-wrap"><table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
-        <tbody>{zones.length === 0 && <tr><td colSpan={4} style={{ color: "var(--muted)" }}>لا مناطق توصيل بعد — أضف أول منطقة من الأسفل.</td></tr>}{zones.map((z) => (
-          <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} ر.س</td><td>{z.min_order} ر.س</td>
+      <div className="table-wrap"><table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th>وقت التوصيل المتوقع</th><th></th></tr></thead>
+        <tbody>{zones.length === 0 && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>لا مناطق توصيل بعد — أضف أول منطقة من الأسفل.</td></tr>}{zones.map((z) => (
+          <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} {currency}</td><td>{z.min_order} {currency}</td><td>{z.eta_minutes ?? 30} دقيقة</td>
             <td><span className="row">
               <button className="btn ghost small" onClick={() => startEdit(z)}>تعديل</button>
               <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { try { await deleteZone(z.id); if (editing?.id === z.id) reset(); reload(); flash("تم حذف المنطقة ✅"); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
@@ -361,6 +365,7 @@ function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () 
       <div className="row">
         <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" min="0" step="0.01" value={fee} onChange={(e) => setFee(Number(toLatinDigits(e.target.value)))} /></span>
         <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" min="0" step="0.01" value={min} onChange={(e) => setMin(Number(toLatinDigits(e.target.value)))} /></span>
+        <span style={{ flex: 1 }}><label>وقت التوصيل المتوقع (دقيقة)</label><input type="number" min="5" max="180" step="1" value={eta} onChange={(e) => setEta(Number(toLatinDigits(e.target.value)))} /></span>
       </div>
       <div className="row" style={{ marginTop: 14 }}>
         <button className="btn" onClick={save}>{editing ? "حفظ التعديل" : "إضافة منطقة"}</button>
@@ -371,7 +376,9 @@ function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () 
 }
 
 function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: () => void; flash: (m: string) => void }) {
-  const [s, setS] = useState(settings);
+  const [s, setS] = useState({ ...settings, currency: sanitizeCurrency(settings.currency) });
+  const isPreset = CURRENCY_PRESETS.some((c) => c.symbol === s.currency);
+  const [customCurrency, setCustomCurrency] = useState(!isPreset);
     return (
     <section className="panel">
       <h2>إعدادات المطعم</h2>
@@ -389,13 +396,28 @@ function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: 
       <textarea rows={2} maxLength={300} value={s.announcement ?? ""} onChange={(e) => setS({ ...s, announcement: e.target.value })}
         placeholder="مثال: 🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • اطلب الآن" />
       <div className="note" style={{ marginTop: 6 }}>يظهر متحركًا أعلى موقع العميل. اتركه فارغًا لإخفائه.</div>
+      <label htmlFor="currency-select">العملة</label>
+      <select id="currency-select" value={customCurrency ? "custom" : s.currency}
+        onChange={(e) => { if (e.target.value === "custom") { setCustomCurrency(true); }
+          else { setCustomCurrency(false); setS({ ...s, currency: e.target.value }); } }}>
+        {CURRENCY_PRESETS.map((c) => <option key={c.code} value={c.symbol}>{c.label} ({c.symbol} · {c.code})</option>)}
+        <option value="custom">عملة مخصصة…</option>
+      </select>
+      {customCurrency && <>
+        <label htmlFor="currency-custom">رمز العملة المخصص</label>
+        <input id="currency-custom" value={s.currency} maxLength={12}
+          onChange={(e) => setS({ ...s, currency: e.target.value })}
+          placeholder="مثال: ر.ع أو دينار" />
+      </>}
+      <div className="note" style={{ marginTop: 6 }}>تظهر العملة في أسعار المنيو والسلة والطلبات ولوحتي المدير والكاشير.</div>
       <label>جوال المطعم</label>
       <input value={s.phone} onChange={(e) => setS({ ...s, phone: sanitizePhoneInput(e.target.value) })} placeholder="+966 5x xxx xxxx أو رقم بلدك" inputMode="tel" autoComplete="tel" maxLength={20} dir="ltr" style={{ textAlign: "right" }} />
       <label>العنوان</label>
       <input value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} />
       <label className="check"><input type="checkbox" checked={s.is_open} onChange={(e) => setS({ ...s, is_open: e.target.checked })} /> المطعم يستقبل طلبات الآن</label>
       <button className="btn" style={{ marginTop: 14 }} onClick={async () => { if (!s.restaurant_name.trim()) return alert("اكتب اسم المطعم");
-        if (s.phone.trim() && !isValidPhone(s.phone)) return alert("رقم جوال المطعم غير صحيح"); try { await saveSettings({ ...s, restaurant_name: s.restaurant_name.trim() }); reload(); flash("تم حفظ الإعدادات ✅"); } catch (e) { alert("تعذر حفظ الإعدادات: " + (e instanceof Error ? e.message : "")); } }}>حفظ الإعدادات</button>
+        if (!isValidCurrency(s.currency)) return alert("اكتب رمز عملة صحيحًا (حتى 12 حرفًا)");
+        if (s.phone.trim() && !isValidPhone(s.phone)) return alert("رقم جوال المطعم غير صحيح"); try { await saveSettings({ ...s, restaurant_name: s.restaurant_name.trim(), currency: sanitizeCurrency(s.currency) }); reload(); flash("تم حفظ الإعدادات ✅"); } catch (e) { alert("تعذر حفظ الإعدادات: " + (e instanceof Error ? e.message : "")); } }}>حفظ الإعدادات</button>
       <div className="note" style={{ marginTop: 18 }}>كلمات مرور المدير والكاشير تُضبط من متغيرات بيئة Vercel (ADMIN_PASSWORD و CASHIER_PASSWORD).</div>
     </section>
   );

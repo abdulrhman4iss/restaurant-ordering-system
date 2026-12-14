@@ -18,6 +18,6 @@ on conflict (id) do update set name = excluded.name, description = excluded.desc
   price = excluded.price, discount_percent = excluded.discount_percent, image_url = excluded.image_url, addons = excluded.addons,
   spice = excluded.spice, available = excluded.available, rating = excluded.rating;
 
-insert into public.delivery_zones (id, name, fee, min_order) values
-  ('z1','حي الياسمين',10,30),('z2','حي النرجس',12,30),('z3','حي الملقا',15,40)
-on conflict (id) do update set name = excluded.name, fee = excluded.fee, min_order = excluded.min_order;
+insert into public.delivery_zones (id, name, fee, min_order, eta_minutes) values
+  ('z1','حي الياسمين',10,30,30),('z2','حي النرجس',12,30,35),('z3','حي الملقا',15,40,45)
+on conflict (id) do update set name = excluded.name, fee = excluded.fee, min_order = excluded.min_order, eta_minutes = excluded.eta_minutes;

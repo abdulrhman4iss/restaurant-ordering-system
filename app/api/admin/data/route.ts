@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { roleFromRequest } from "@/lib/auth";
 import { clientIp, rateLimited } from "@/lib/ratelimit";
+import { DEFAULT_CURRENCY, isValidCurrency, sanitizeCurrency } from "@/lib/currency";
 import { clampDiscount, discountedPrice } from "@/lib/price";
 
 /**
@@ -38,9 +39,11 @@ function clean(action: string, pl: any): any | string {
       if (!urlOk(pl.logo_url)) return "رابط الشعار غير صحيح";
       const phone = str(pl.phone, 20).replace(/[\s\-().]/g, "");
       if (phone && !/^(\+[1-9]\d{6,14}|\d{7,15})$/.test(phone)) return "رقم جوال المطعم غير صحيح";
+      if (pl.currency !== undefined && !isValidCurrency(pl.currency)) return "عملة غير صحيحة";
       return { restaurant_name: str(pl.restaurant_name, 80), tagline: str(pl.tagline, 160),
         logo_url: str(pl.logo_url, 2000), phone, address: str(pl.address, 300),
-        is_open: pl.is_open !== false, announcement: str(pl.announcement, 300) };
+        is_open: pl.is_open !== false, announcement: str(pl.announcement, 300),
+        currency: pl.currency === undefined ? DEFAULT_CURRENCY : sanitizeCurrency(pl.currency) };
     }
     case "saveCategory":
       if (!idOk(pl.id) || !str(pl.name, 60)) return "اكتب اسم القسم";
@@ -64,10 +67,14 @@ function clean(action: string, pl: any): any | string {
         spice: pl.spice === true, available: pl.available !== false,
         rating: Math.min(5, Math.max(0, Number(pl.rating) || 5)) };
     }
-    case "saveZone":
+    case "saveZone": {
       if (!idOk(pl.id) || !str(pl.name, 80)) return "اكتب اسم المنطقة";
       if (!moneyOk(pl.fee, 10000) || !moneyOk(pl.min_order, 100000)) return "رسوم/حد المنطقة غير صحيح";
-      return { id: pl.id, name: str(pl.name, 80), fee: Number(pl.fee), min_order: Number(pl.min_order) };
+      const eta = pl.eta_minutes === undefined || pl.eta_minutes === null ? 30 : Number(pl.eta_minutes);
+      if (!Number.isInteger(eta) || eta < 5 || eta > 180)
+        return "وقت التوصيل المتوقع يجب أن يكون بين 5 و 180 دقيقة";
+      return { id: pl.id, name: str(pl.name, 80), fee: Number(pl.fee), min_order: Number(pl.min_order), eta_minutes: eta };
+    }
     default: return pl;
   }
 }
@@ -177,8 +184,16 @@ export async function POST(req: Request) {
         if (!idOk(o.id) || !str(o.code, 40)) return bad("بيانات طلب غير صحيحة");
         if (!String(o.customer_name ?? "").trim()) return bad("اكتب الاسم");
         if (!/^(\+[1-9]\d{6,14}|\d{7,15})$/.test(String(o.customer_phone ?? "")) || /^0+$/.test(String(o.customer_phone))) return bad("رقم جوال غير صحيح");
-        const { data: settings, error: se } = await s.from("settings").select("is_open").eq("id", 1).single();
-        if (se) throw se;
+        // Tolerate pre-0006 databases (no currency column yet) so orders
+        // never break if code deploys before the migration runs.
+        let settings: any = null;
+        const withCur = await s.from("settings").select("is_open,currency").eq("id", 1).single();
+        if (!withCur.error) settings = withCur.data;
+        else {
+          const plain = await s.from("settings").select("is_open").eq("id", 1).single();
+          if (plain.error) throw plain.error;
+          settings = plain.data;
+        }
         if (settings && settings.is_open === false) return bad("المطعم مغلق حاليًا");
         const ids = o.lines.map((l: any) => l.item_id);
         const { data: items, error: ie } = await s.from("menu_items").select("*").in("id", ids);
@@ -203,7 +218,7 @@ export async function POST(req: Request) {
           if (!String(o.address ?? "").trim()) return bad("اكتب عنوان التوصيل");
           const { data: zone } = await s.from("delivery_zones").select("*").eq("id", o.zone_id).single();
           if (!zone) return bad("منطقة توصيل غير صحيحة");
-          if (subtotal < num(zone.min_order)) return bad(`الحد الأدنى للطلب في ${zone.name} هو ${num(zone.min_order)} ر.س`);
+          if (subtotal < num(zone.min_order)) return bad(`الحد الأدنى للطلب في ${zone.name} هو ${num(zone.min_order)} ${sanitizeCurrency(settings?.currency)}`);
           fee = Math.round(num(zone.fee) * 100) / 100;
         } else if (o.type !== "pickup") return bad("طريقة استلام غير صحيحة");
         const order = {

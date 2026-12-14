@@ -2,6 +2,7 @@ import { seedCategories, seedItems, seedSettings, seedZones } from "./seed";
 import { supabase, supabaseConfigured } from "./supabase";
 import type { Category, DeliveryZone, MenuItem, Order, OrderStatus, Settings } from "./types";
 import { clampDiscount, discountedPrice } from "./price";
+import { sanitizeCurrency } from "./currency";
 
 /**
  * Data layer. When Supabase env vars are set, everything reads/writes
@@ -28,18 +29,22 @@ async function api(action: string, payload?: unknown): Promise<any> {
 }
 const money = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
 
+const normSettings = (s: Partial<Settings>): Settings => ({ ...seedSettings, ...s,
+  announcement: s.announcement ?? seedSettings.announcement,
+  currency: sanitizeCurrency(s.currency) });
 export async function getSettings(): Promise<Settings> {
-  if (!supabaseConfigured) return { ...seedSettings, ...local("settings", seedSettings) };
+  if (!supabaseConfigured) return normSettings(local("settings", seedSettings));
   const { data, error } = await supabase().from("settings").select("*").eq("id", 1).single();
   // Merge seed defaults: rows saved before the announcement column existed
   // (or before migration 0002 runs) still show the default announcement.
   // An explicitly cleared announcement ("") is respected and hides the bar.
   if (error) throw error;
-  return data ? { ...seedSettings, ...(data as Settings), announcement: (data as Settings).announcement ?? seedSettings.announcement } : seedSettings;
+  return data ? normSettings(data as Settings) : seedSettings;
 }
 export async function saveSettings(s: Settings) {
-  if (!supabaseConfigured) return saveLocal("settings", s);
-  await api("saveSettings", s);
+  const clean = normSettings(s);
+  if (!supabaseConfigured) return saveLocal("settings", clean);
+  await api("saveSettings", clean);
 }
 export async function getCategories(): Promise<Category[]> {
   if (!supabaseConfigured) return local("categories", seedCategories).sort((a, b) => a.sort - b.sort);
@@ -87,13 +92,20 @@ export async function deleteItem(id: string) {
   if (!supabaseConfigured) return saveLocal("items", local<MenuItem[]>("items", seedItems).filter((i) => i.id !== id));
   await api("deleteItem", { id });
 }
+const normZone = (z: DeliveryZone): DeliveryZone => {
+  const eta = Math.round(Number(z.eta_minutes));
+  const seedEta = seedZones.find((s) => s.id === z.id)?.eta_minutes ?? 30;
+  return { ...z, fee: money(z.fee), min_order: money(z.min_order),
+    eta_minutes: Number.isFinite(eta) && eta >= 5 && eta <= 180 ? eta : seedEta };
+};
 export async function getZones(): Promise<DeliveryZone[]> {
-  if (!supabaseConfigured) return local("zones", seedZones);
+  if (!supabaseConfigured) return local("zones", seedZones).map(normZone);
   const { data, error } = await supabase().from("delivery_zones").select("*").order("name");
   if (error) throw error;
-  return ((data ?? []) as DeliveryZone[]).map((z) => ({ ...z, fee: money(z.fee), min_order: money(z.min_order) }));
+  return ((data ?? []) as DeliveryZone[]).map(normZone);
 }
-export async function saveZone(z: DeliveryZone) {
+export async function saveZone(input: DeliveryZone) {
+  const z = normZone(input);
   if (!supabaseConfigured) {
     const all = local<DeliveryZone[]>("zones", seedZones);
     const i = all.findIndex((x) => x.id === z.id);
@@ -135,7 +147,7 @@ export async function createOrder(o: Omit<Order, "id" | "code" | "created_at" | 
     if (order.type === "delivery") {
       const zone = local<DeliveryZone[]>("zones", seedZones).find((z) => z.id === order.zone_id);
       if (!zone) throw new Error("منطقة توصيل غير صحيحة");
-      if (subtotal < money(zone.min_order)) throw new Error(`الحد الأدنى للطلب في ${zone.name} هو ${money(zone.min_order)} ر.س`);
+      if (subtotal < money(zone.min_order)) throw new Error(`الحد الأدنى للطلب في ${zone.name} هو ${money(zone.min_order)} ${sanitizeCurrency(local("settings", seedSettings).currency)}`);
       fee = money(zone.fee);
     }
     const finalOrder = { ...order, lines, subtotal, delivery_fee: fee, total: money(subtotal + fee) };

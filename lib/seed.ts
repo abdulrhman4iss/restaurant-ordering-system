@@ -3,7 +3,7 @@ import { DEFAULT_ANNOUNCEMENT, type Category, type DeliveryZone, type MenuItem, 
 export const seedSettings: Settings = {
   restaurant_name: "مطعم الذواقة", tagline: "طعم يستحق التجربة", logo_url: "",
   phone: "0500000000", address: "شارع الملك فهد، الرياض", is_open: true,
-  announcement: DEFAULT_ANNOUNCEMENT,
+  announcement: DEFAULT_ANNOUNCEMENT, currency: "ر.س",
 };
 export const seedCategories: Category[] = [
   { id: "c1", name: "برجر", sort: 1 }, { id: "c2", name: "بيتزا", sort: 2 },
@@ -24,7 +24,7 @@ export const seedItems: MenuItem[] = [
   { id: "i10", category_id: "c5", name: "عصير برتقال طازج", description: "برتقال يعصر عند الطلب بدون سكر مضاف", price: 14, discount_percent: 0, image_url: img("photo-1600271886742-f049cd451bba"), addons: [], spice: false, available: true, rating: 4.6 },
 ];
 export const seedZones: DeliveryZone[] = [
-  { id: "z1", name: "حي الياسمين", fee: 10, min_order: 30 },
-  { id: "z2", name: "حي النرجس", fee: 12, min_order: 30 },
-  { id: "z3", name: "حي الملقا", fee: 15, min_order: 40 },
+  { id: "z1", name: "حي الياسمين", fee: 10, min_order: 30, eta_minutes: 30 },
+  { id: "z2", name: "حي النرجس", fee: 12, min_order: 30, eta_minutes: 35 },
+  { id: "z3", name: "حي الملقا", fee: 15, min_order: 40, eta_minutes: 45 },
 ];

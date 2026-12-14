@@ -6,12 +6,13 @@ import { useCart } from "@/lib/cart";
 import { getCategories, getItems, getSettings } from "@/lib/store";
 import type { Addon, Category, MenuItem, Settings } from "@/lib/types";
 import { clampDiscount, discountedPrice, fmtPct } from "@/lib/price";
+import { DEFAULT_CURRENCY, sanitizeCurrency } from "@/lib/currency";
 
-function Price({ item }: { item: MenuItem }) {
+function Price({ item, currency }: { item: MenuItem; currency: string }) {
   const pct = clampDiscount(item.discount_percent);
-  if (!pct) return <span className="price">{item.price} ر.س</span>;
-  return (<span className="price-wrap"><span className="old-price">{item.price} ر.س</span>
-    <span className="price">{discountedPrice(item.price, pct)} ر.س</span>
+  if (!pct) return <span className="price">{item.price} {currency}</span>;
+  return (<span className="price-wrap"><span className="old-price">{item.price} {currency}</span>
+    <span className="price">{discountedPrice(item.price, pct)} {currency}</span>
     <span className="discount-badge">خصم {fmtPct(pct)}%</span></span>);
 }
 
@@ -54,6 +55,7 @@ export default function MenuPage() {
     return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
   }, [sel]);
 
+  const currency = sanitizeCurrency(settings?.currency ?? DEFAULT_CURRENCY);
   const shown = useMemo(() => items.filter((i) => {
     if (!i.available) return false;
     if (!q.trim()) return cat === "all" || i.category_id === cat;
@@ -106,7 +108,7 @@ export default function MenuPage() {
                     <div className="row between"><h3>{i.name}</h3><span className="badge">★ {Number(i.rating).toFixed(1)}</span></div>
                     <p className="desc">{i.description}</p>
                     <div className="row between">
-                      <Price item={i} />
+                      <Price item={i} currency={currency} />
                       <button className="btn small" onClick={() => openItem(i)} disabled={settings ? !settings.is_open : false}>أضف للسلة</button>
                     </div>
                   </div>
@@ -119,7 +121,7 @@ export default function MenuPage() {
 
       {cart.count > 0 && (
         <div className="cartbar">
-          <Link href="/checkout" className="btn">إتمام الطلب · {cart.count} صنف · {cart.subtotal} ر.س</Link>
+          <Link href="/checkout" className="btn">إتمام الطلب · {cart.count} صنف · {cart.subtotal} {currency}</Link>
         </div>
       )}
 
@@ -130,14 +132,14 @@ export default function MenuPage() {
             {sel.image_url && <img src={sel.image_url} alt={sel.name} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
             <h2 style={{ marginBottom: 4 }}>{sel.name}</h2>
             <p style={{ color: "var(--muted)", marginTop: 0 }}>{sel.description}</p>
-            <div><Price item={sel} /></div>
+            <div><Price item={sel} currency={currency} /></div>
             {sel.addons.length > 0 && <>
               <label>إضافات</label>
               {sel.addons.map((a) => (
                 <label className="check" key={a.name} style={{ margin: 0, fontWeight: 500 }}>
                   <input type="checkbox" checked={addons.some((x) => x.name === a.name)}
                     onChange={(e) => setAddons(e.target.checked ? [...addons, a] : addons.filter((x) => x.name !== a.name))} />
-                  {a.name} <span style={{ color: "var(--muted)" }}>+{a.price} ر.س</span>
+                  {a.name} <span style={{ color: "var(--muted)" }}>+{a.price} {currency}</span>
                 </label>
               ))}
             </>}
@@ -158,7 +160,7 @@ export default function MenuPage() {
                 <button onClick={() => setQty(Math.min(99, qty + 1))} aria-label="زيادة الكمية">+</button>
               </span>
               <button className="btn" onClick={addToCart} disabled={settings ? !settings.is_open : false}>
-                أضف · {Math.round((discountedPrice(sel.price, sel.discount_percent) + addons.reduce((s, a) => s + a.price, 0)) * qty * 100) / 100} ر.س
+                أضف · {Math.round((discountedPrice(sel.price, sel.discount_percent) + addons.reduce((s, a) => s + a.price, 0)) * qty * 100) / 100} {currency}
               </button>
             </div>
           </div>

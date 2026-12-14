@@ -11,7 +11,8 @@ create table if not exists public.settings (
   phone text not null default '',
   address text not null default '',
   is_open boolean not null default true,
-  announcement text not null default '🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • برجر + بطاطس + مشروب بسعر خاص • اطلب الآن'
+  announcement text not null default '🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • برجر + بطاطس + مشروب بسعر خاص • اطلب الآن',
+  currency text not null default 'ر.س'
 );
 
 create table if not exists public.categories (
@@ -38,7 +39,8 @@ create table if not exists public.delivery_zones (
   id text primary key,
   name text not null,
   fee numeric(10,2) not null default 0,
-  min_order numeric(10,2) not null default 0
+  min_order numeric(10,2) not null default 0,
+  eta_minutes int not null default 30 check (eta_minutes >= 5 and eta_minutes <= 180)
 );
 
 create table if not exists public.orders (

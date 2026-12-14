@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Header from "../Header";
-import { getOrders, subscribeOrders, updateOrderStatus } from "@/lib/store";
+import { getOrders, getSettings, subscribeOrders, updateOrderStatus } from "@/lib/store";
+import { DEFAULT_CURRENCY, sanitizeCurrency } from "@/lib/currency";
 import { STATUS_LABELS, type Order, type OrderStatus } from "@/lib/types";
 import { clampDiscount, fmtPct } from "@/lib/price";
 
@@ -28,6 +29,7 @@ export default function CashierPage() {
   const [alert, setAlert] = useState("");
   const [sound, setSound] = useState(true);
   const [busyId, setBusyId] = useState("");
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const knownNew = useRef<Set<string> | null>(null);
   const soundRef = useRef(true);
   soundRef.current = sound;
@@ -47,7 +49,7 @@ export default function CashierPage() {
 
   const reload = useCallback(async () => {
     let o: Order[] = [];
-    try { o = await getOrders(); setLoadError(false); } catch { setLoadError(true); setLoading(false); return; }
+    try { o = await getOrders(); setLoadError(false); getSettings().then((x) => setCurrency(sanitizeCurrency(x.currency))).catch(() => {}); } catch { setLoadError(true); setLoading(false); return; }
     const fresh = o.filter((x) => x.status === "new");
     if (knownNew.current && fresh.some((x) => !knownNew.current!.has(x.id))) {
       setAlert("🔔 طلب جديد وصل!");
@@ -131,7 +133,7 @@ export default function CashierPage() {
           </div>
         ))}
         <div className="row between" style={{ marginTop: 8 }}>
-          <b>{o.total} ر.س كاش</b>
+          <b>{o.total} {currency} كاش</b>
           <span className="row">
             {next && <button className="btn small" disabled={busyId === o.id} onClick={() => act(o, next.to)}>{next.label}</button>}
             {!["delivered", "cancelled"].includes(o.status) &&
@@ -160,7 +162,7 @@ export default function CashierPage() {
           <div className="stat"><b>{orders.filter((o) => o.status === "new").length}</b>طلبات جديدة</div>
           <div className="stat"><b>{active.length}</b>قيد التنفيذ</div>
           <div className="stat"><b>{today.length}</b>طلبات اليوم</div>
-          <div className="stat"><b>{total} ر.س</b>مبيعات اليوم</div>
+          <div className="stat"><b>{total} {currency}</b>مبيعات اليوم</div>
         </div>
         {loading ? <div className="empty" role="status"><span className="spin" /> جاري تحميل الطلبات…</div> : loadError && orders.length === 0 ? <div className="empty" role="alert">تعذّر تحميل الطلبات، تحقق من الاتصال.<br /><br /><button className="btn" onClick={reload}>إعادة المحاولة</button></div> : <>
           <h2>الطلبات الحالية</h2>

@@ -9,6 +9,7 @@ import { isValidPhone, normalizePhone, sanitizePhoneInput, toLatinDigits } from 
 import { createOrder, getSettings, getZones, uid } from "@/lib/store";
 import type { DeliveryZone, OrderType } from "@/lib/types";
 import { clampDiscount, fmtPct } from "@/lib/price";
+import { DEFAULT_CURRENCY, sanitizeCurrency } from "@/lib/currency";
 
 export default function CheckoutPage() {
   const cart = useCart();
@@ -26,12 +27,13 @@ export default function CheckoutPage() {
   const [busy, setBusy] = useState(false);
   const [alreadyVerified, setAlreadyVerified] = useState(false);
   const [isOpen, setIsOpen] = useState<boolean | null>(null);
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const busyRef = useRef(false);
   const orderMeta = useRef<{ id: string; code: string } | null>(null);
 
   const [zonesLoading, setZonesLoading] = useState(true);
   useEffect(() => {
-    getSettings().then((x) => setIsOpen(x.is_open)).catch(() => setError("تعذّر التحقق من حالة المطعم، حدّث الصفحة"));
+    getSettings().then((x) => { setIsOpen(x.is_open); setCurrency(sanitizeCurrency(x.currency)); }).catch(() => setError("تعذّر التحقق من حالة المطعم، حدّث الصفحة"));
     getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); })
       .catch(() => setError("تعذّر تحميل مناطق التوصيل"))
       .finally(() => setZonesLoading(false));
@@ -52,7 +54,7 @@ export default function CheckoutPage() {
     if (type === "delivery") {
       if (!zone) return "اختر منطقة التوصيل";
       if (!address.trim()) return "اكتب عنوان التوصيل";
-      if (cart.subtotal < zone.min_order) return `الحد الأدنى للطلب في ${zone.name} هو ${zone.min_order} ر.س`;
+      if (cart.subtotal < zone.min_order) return `الحد الأدنى للطلب في ${zone.name} هو ${zone.min_order} {currency}`;
     }
     return "";
   };
@@ -125,7 +127,7 @@ export default function CheckoutPage() {
                 <div className="line-item" key={i}>
                   <div style={{ flex: 1 }}>
                     <b>{l.name}</b>{clampDiscount(l.discount_percent) > 0 && <> <span className="discount-badge">خصم {fmtPct(l.discount_percent)}%</span>
-                      {l.original_price !== undefined && <span className="old-price" style={{ marginInlineStart: 6 }}>{l.original_price} ر.س</span>}</>}
+                      {l.original_price !== undefined && <span className="old-price" style={{ marginInlineStart: 6 }}>{l.original_price} {currency}</span>}</>}
                     {l.addons.length > 0 && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.addons.map((a) => a.name).join("، ")}</div>}
                     {l.spice && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>الحرارة: {l.spice}</div>}
                     {l.note && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.note}</div>}
@@ -134,7 +136,7 @@ export default function CheckoutPage() {
                     <button onClick={() => cart.setQty(i, l.qty - 1)} aria-label="إنقاص الكمية">−</button><b>{l.qty}</b>
                     <button onClick={() => cart.setQty(i, l.qty + 1)} aria-label="زيادة الكمية">+</button>
                   </span>
-                  <b style={{ minWidth: 70, textAlign: "left" }}>{lineTotal(l)} ر.س</b>
+                  <b style={{ minWidth: 70, textAlign: "left" }}>{lineTotal(l)} {currency}</b>
                   <button className="btn ghost small" onClick={() => cart.remove(i)}>حذف</button>
                 </div>
               ))}
@@ -158,8 +160,9 @@ export default function CheckoutPage() {
                 {zonesLoading ? <div className="note"><span className="spin" /> جاري تحميل مناطق التوصيل…</div>
                 : zones.length === 0 ? <div className="err">لا توجد مناطق توصيل متاحة حاليًا، جرّب الاستلام من الفرع.</div>
                 : <select id="co-zone" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
-                  {zones.map((z) => <option key={z.id} value={z.id}>{z.name} — رسوم {z.fee} ر.س · حد أدنى {z.min_order} ر.س</option>)}
+                  {zones.map((z) => <option key={z.id} value={z.id}>{z.name} — رسوم {z.fee} {currency} · حد أدنى {z.min_order} {currency} · وقت التوصيل المتوقع {z.eta_minutes} دقيقة</option>)}
                 </select>}
+                {zone && <div className="note" style={{ marginTop: 10 }}>🛵 وقت التوصيل المتوقع {zone.eta_minutes} دقيقة</div>}
                 <label htmlFor="co-address">العنوان بالتفصيل</label>
                 <textarea id="co-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، رقم المبنى، علامة مميزة" rows={2} maxLength={300} />
               </>}
@@ -168,9 +171,9 @@ export default function CheckoutPage() {
             </section>
 
             <section className="panel">
-              <div className="total-row"><span>المجموع الفرعي</span><span>{cart.subtotal} ر.س</span></div>
-              <div className="total-row"><span>رسوم التوصيل</span><span>{fee} ر.س</span></div>
-              <div className="total-row big"><span>الإجمالي</span><span>{total} ر.س</span></div>
+              <div className="total-row"><span>المجموع الفرعي</span><span>{cart.subtotal} {currency}</span></div>
+              <div className="total-row"><span>رسوم التوصيل</span><span>{fee} {currency}</span></div>
+              <div className="total-row big"><span>الإجمالي</span><span>{total} {currency}</span></div>
               {error && <div className="err" role="alert" style={{ marginTop: 12 }}>{error}</div>}
               <button className="btn" style={{ width: "100%", marginTop: 16, fontSize: 17 }} disabled={busy} onClick={submit}>
                 {busy ? <><span className="spin" /> جاري الإرسال…</> : "تأكيد الطلب"}

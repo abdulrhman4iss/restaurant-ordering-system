@@ -5,13 +5,14 @@ export interface MenuItem {
   price: number; discount_percent: number; image_url: string; addons: Addon[]; spice: boolean;
   available: boolean; rating: number;
 }
-export interface DeliveryZone { id: string; name: string; fee: number; min_order: number }
+export interface DeliveryZone { id: string; name: string; fee: number; min_order: number; eta_minutes: number }
 export const DEFAULT_ANNOUNCEMENT =
   "🔥 عرض اليوم: توصيل مجاني للطلبات فوق ١٠٠ ريال • برجر + بطاطس + مشروب بسعر خاص • اطلب الآن";
 export interface Settings {
   restaurant_name: string; tagline: string; logo_url: string;
   phone: string; address: string; is_open: boolean;
   announcement: string;
+  currency: string;
 }
 export type OrderType = "delivery" | "pickup";
 export type OrderStatus = "new" | "preparing" | "ready" | "on_the_way" | "delivered" | "cancelled";
