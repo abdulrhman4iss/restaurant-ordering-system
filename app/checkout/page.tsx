@@ -1,0 +1,175 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import Header from "../Header";
+import { lineTotal, useCart } from "@/lib/cart";
+import { sendOtp, verifiedPhone, verifyOtp } from "@/lib/otp";
+import { createOrder, getZones } from "@/lib/store";
+import type { DeliveryZone, OrderType } from "@/lib/types";
+
+export default function CheckoutPage() {
+  const cart = useCart();
+  const router = useRouter();
+  const [type, setType] = useState<OrderType>("delivery");
+  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [zoneId, setZoneId] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [otpStep, setOtpStep] = useState(false);
+  const [code, setCode] = useState("");
+  const [demoCode, setDemoCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [alreadyVerified, setAlreadyVerified] = useState(false);
+
+  useEffect(() => {
+    getZones().then((z) => { setZones(z); if (z[0]) setZoneId(z[0].id); });
+    const v = verifiedPhone();
+    if (v) { setPhone(v); setAlreadyVerified(true); }
+  }, []);
+
+  const zone = zones.find((z) => z.id === zoneId);
+  const fee = type === "delivery" ? zone?.fee ?? 0 : 0;
+  const total = cart.subtotal + fee;
+
+  const validate = (): string => {
+    if (cart.lines.length === 0) return "السلة فارغة";
+    if (!name.trim()) return "اكتب الاسم";
+    if (!/^0?5\d{8}$/.test(phone.replace(/\s/g, ""))) return "اكتب رقم جوال سعودي صحيح (05xxxxxxxx)";
+    if (type === "delivery") {
+      if (!zone) return "اختر منطقة التوصيل";
+      if (!address.trim()) return "اكتب عنوان التوصيل";
+      if (cart.subtotal < zone.min_order) return `الحد الأدنى للطلب في ${zone.name} هو ${zone.min_order} ر.س`;
+    }
+    return "";
+  };
+
+  const placeOrder = async () => {
+    setBusy(true); setError("");
+    try {
+      const order = await createOrder({
+        type, customer_name: name.trim(), customer_phone: phone.trim(),
+        address: type === "delivery" ? address.trim() : "",
+        zone_id: type === "delivery" ? zoneId : null,
+        lines: cart.lines, subtotal: cart.subtotal, delivery_fee: fee, total,
+        payment: "cash",
+      });
+      const mine: string[] = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
+      localStorage.setItem("ros_my_orders", JSON.stringify([order.id, ...mine]));
+      cart.clear();
+      router.push(`/track?id=${order.id}`);
+    } catch (e) {
+      setError("تعذر إرسال الطلب، حاول مرة أخرى. " + (e instanceof Error ? e.message : ""));
+    } finally { setBusy(false); }
+  };
+
+  const submit = async () => {
+    const v = validate();
+    if (v) return setError(v);
+    setError("");
+    if (verifiedPhone() === phone.trim()) return placeOrder();
+    setBusy(true);
+    try {
+      const r = await sendOtp(phone.trim());
+      setDemoCode(r.demoCode ?? "");
+      setOtpStep(true);
+    } catch { setError("تعذر إرسال كود التحقق، تأكد من الرقم وحاول مرة أخرى"); }
+    finally { setBusy(false); }
+  };
+
+  const confirmCode = async () => {
+    setBusy(true); setError("");
+    const ok = await verifyOtp(phone.trim(), code.trim());
+    setBusy(false);
+    if (!ok) return setError("الكود غير صحيح، تأكد وحاول مرة أخرى");
+    setOtpStep(false);
+    placeOrder();
+  };
+
+  return (
+    <>
+      <Header />
+      <main className="wrap">
+        <h1 style={{ marginTop: 26 }}>إتمام الطلب</h1>
+        {cart.lines.length === 0 ? (
+          <div className="empty">سلتك فارغة<br /><br /><Link href="/" className="btn">تصفح المنيو</Link></div>
+        ) : (
+          <>
+            <section className="panel">
+              <h2>طلبك</h2>
+              {cart.lines.map((l, i) => (
+                <div className="line-item" key={i}>
+                  <div style={{ flex: 1 }}>
+                    <b>{l.name}</b>
+                    {l.addons.length > 0 && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.addons.map((a) => a.name).join("، ")}</div>}
+                    {l.spice && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>الحرارة: {l.spice}</div>}
+                    {l.note && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.note}</div>}
+                  </div>
+                  <span className="qty">
+                    <button onClick={() => cart.setQty(i, l.qty - 1)}>−</button><b>{l.qty}</b>
+                    <button onClick={() => cart.setQty(i, l.qty + 1)}>+</button>
+                  </span>
+                  <b style={{ minWidth: 70, textAlign: "left" }}>{lineTotal(l)} ر.س</b>
+                  <button className="btn ghost small" onClick={() => cart.remove(i)}>حذف</button>
+                </div>
+              ))}
+            </section>
+
+            <section className="panel">
+              <h2>طريقة الاستلام</h2>
+              <div className="seg" style={{ marginTop: 12 }}>
+                <button className={type === "delivery" ? "on" : ""} onClick={() => setType("delivery")}>🛵 توصيل</button>
+                <button className={type === "pickup" ? "on" : ""} onClick={() => setType("pickup")}>🏪 استلام من الفرع</button>
+              </div>
+              <label>الاسم</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك الكريم" />
+              <label>رقم الجوال</label>
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05xxxxxxxx" inputMode="tel" dir="ltr" style={{ textAlign: "right" }} />
+              {alreadyVerified && verifiedPhone() === phone.trim()
+                ? <div className="okbox" style={{ marginTop: 10 }}>رقمك موثّق من قبل، اطلب مباشرة بدون كود ✅</div>
+                : <div className="note" style={{ marginTop: 10 }}>أول مرة فقط: بيوصلك كود تحقق على جوالك، وبعدها تطلب مباشرة.</div>}
+              {type === "delivery" && <>
+                <label>منطقة التوصيل</label>
+                <select value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+                  {zones.map((z) => <option key={z.id} value={z.id}>{z.name} — رسوم {z.fee} ر.س · حد أدنى {z.min_order} ر.س</option>)}
+                </select>
+                <label>العنوان بالتفصيل</label>
+                <textarea value={address} onChange={(e) => setAddress(e.target.value)} placeholder="الحي، الشارع، رقم المبنى، علامة مميزة" rows={2} />
+              </>}
+              <label>الدفع</label>
+              <div className="note">💵 كاش عند {type === "delivery" ? "الاستلام" : "الاستلام من الفرع"}</div>
+            </section>
+
+            <section className="panel">
+              <div className="total-row"><span>المجموع الفرعي</span><span>{cart.subtotal} ر.س</span></div>
+              <div className="total-row"><span>رسوم التوصيل</span><span>{fee} ر.س</span></div>
+              <div className="total-row big"><span>الإجمالي</span><span>{total} ر.س</span></div>
+              {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
+              <button className="btn" style={{ width: "100%", marginTop: 16, fontSize: 17 }} disabled={busy} onClick={submit}>
+                {busy ? "جاري الإرسال…" : "تأكيد الطلب"}
+              </button>
+            </section>
+          </>
+        )}
+      </main>
+      <footer>© issa</footer>
+
+      {otpStep && (
+        <div className="modal-bg">
+          <div className="modal">
+            <h2 style={{ marginTop: 0 }}>كود التحقق</h2>
+            <p style={{ color: "var(--muted)" }}>أرسلنا كودًا إلى {phone}. أدخله لتأكيد رقمك أول مرة فقط.</p>
+            {demoCode && <div className="note">وضع التجربة: كودك هو <b dir="ltr">{demoCode}</b> (في النسخة الحقيقية يوصل SMS)</div>}
+            <label>الكود</label>
+            <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" dir="ltr" style={{ textAlign: "center", fontSize: 22, letterSpacing: 6 }} placeholder="••••" />
+            {error && <div className="err" style={{ marginTop: 12 }}>{error}</div>}
+            <button className="btn" style={{ width: "100%", marginTop: 16 }} disabled={busy} onClick={confirmCode}>تحقق وأكمل الطلب</button>
+            <button className="btn ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => setOtpStep(false)}>رجوع</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

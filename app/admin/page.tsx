@@ -1,0 +1,305 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Header from "../Header";
+import { supabaseConfigured } from "@/lib/supabase";
+import {
+  deleteCategory, deleteItem, deleteZone, getCategories, getItems, getOrders,
+  getSettings, getZones, saveCategory, saveItem, saveSettings, saveZone,
+  subscribeOrders, uid, updateOrderStatus, uploadImage,
+} from "@/lib/store";
+import {
+  STATUS_FLOW, STATUS_LABELS, type Category, type DeliveryZone, type MenuItem,
+  type Order, type OrderStatus, type Settings,
+} from "@/lib/types";
+
+type Tab = "orders" | "kitchen" | "menu" | "zones" | "settings";
+const nextStatus = (o: Order): OrderStatus | null => {
+  const flow = o.type === "pickup" ? STATUS_FLOW.filter((s) => s !== "on_the_way") : STATUS_FLOW;
+  const i = flow.indexOf(o.status);
+  return i >= 0 && i < flow.length - 1 ? flow[i + 1] : null;
+};
+
+export default function AdminPage() {
+  const [authed, setAuthed] = useState(false);
+  const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [tab, setTab] = useState<Tab>("orders");
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [cats, setCats] = useState<Category[]>([]);
+  const [items, setItems] = useState<MenuItem[]>([]);
+  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [msg, setMsg] = useState("");
+
+  const reload = useCallback(async () => {
+    const [o, c, i, z, s] = await Promise.all([getOrders(), getCategories(), getItems(), getZones(), getSettings()]);
+    setOrders(o); setCats(c); setItems(i); setZones(z); setSettings(s);
+  }, []);
+
+  useEffect(() => {
+    if (sessionStorage.getItem("ros_admin") === "1") setAuthed(true);
+    else if (supabaseConfigured) fetch("/api/admin/login").then((r) => r.json()).then((d) => d.ok && setAuthed(true)).catch(() => {});
+  }, []);
+  useEffect(() => { if (authed) { reload(); return subscribeOrders(reload); } }, [authed, reload]);
+
+  const login = async () => {
+    setLoginError("");
+    if (supabaseConfigured) {
+      const r = await fetch("/api/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      if (!r.ok) return setLoginError("كلمة المرور غير صحيحة");
+    } else {
+      const pin = localStorage.getItem("ros_admin_pin") ?? "1234";
+      if (password !== pin) return setLoginError("كلمة المرور غير صحيحة (التجريبية 1234)");
+    }
+    sessionStorage.setItem("ros_admin", "1");
+    setAuthed(true);
+  };
+  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 3000); };
+
+  if (!authed) return (
+    <>
+      <Header />
+      <main className="wrap">
+        <section className="panel" style={{ maxWidth: 440, margin: "48px auto" }}>
+          <h2>لوحة صاحب المطعم</h2>
+          <p style={{ color: "var(--muted)" }}>ادخل كلمة المرور للمتابعة.{!supabaseConfigured && " (وضع التجربة: 1234)"}</p>
+          <label>كلمة المرور</label>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && login()} />
+          {loginError && <div className="err" style={{ marginTop: 12 }}>{loginError}</div>}
+          <button className="btn" style={{ width: "100%", marginTop: 16 }} onClick={login}>دخول</button>
+        </section>
+      </main>
+    </>
+  );
+
+  const today = orders.filter((o) => new Date(o.created_at).toDateString() === new Date().toDateString() && o.status !== "cancelled");
+  const revenue = today.reduce((s, o) => s + Number(o.total), 0);
+
+  return (
+    <>
+      <Header />
+      <main className="wrap">
+        <div className="row between" style={{ marginTop: 24 }}>
+          <h1 style={{ margin: 0 }}>لوحة المطعم</h1>
+          <button className="btn ghost small" onClick={() => { sessionStorage.removeItem("ros_admin"); setAuthed(false); }}>خروج</button>
+        </div>
+        <div className="stat-grid">
+          <div className="stat"><b>{orders.filter((o) => o.status === "new").length}</b>طلبات جديدة</div>
+          <div className="stat"><b>{today.length}</b>طلبات اليوم</div>
+          <div className="stat"><b>{revenue} ر.س</b>مبيعات اليوم</div>
+          <div className="stat"><b>{items.length}</b>صنف في المنيو</div>
+        </div>
+        {msg && <div className="okbox" style={{ marginTop: 16 }}>{msg}</div>}
+        <nav className="tabs">
+          {([["orders", "الطلبات"], ["kitchen", "المطبخ"], ["menu", "المنيو"], ["zones", "مناطق التوصيل"], ["settings", "الإعدادات"]] as [Tab, string][]).map(([t, label]) => (
+            <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{label}</button>
+          ))}
+        </nav>
+
+        {(tab === "orders" || tab === "kitchen") && (
+          <OrdersTab orders={tab === "kitchen" ? orders.filter((o) => ["new", "preparing", "ready"].includes(o.status)) : orders}
+            kitchen={tab === "kitchen"} reload={reload} />
+        )}
+        {tab === "menu" && <MenuTab cats={cats} items={items} reload={reload} flash={flash} />}
+        {tab === "zones" && <ZonesTab zones={zones} reload={reload} flash={flash} />}
+        {tab === "settings" && settings && <SettingsTab settings={settings} reload={reload} flash={flash} />}
+      </main>
+      <footer>© issa</footer>
+    </>
+  );
+}
+
+function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: boolean; reload: () => void }) {
+  const act = async (o: Order, s: OrderStatus) => { await updateOrderStatus(o.id, s); reload(); };
+  if (orders.length === 0) return <div className="empty">{kitchen ? "لا طلبات في المطبخ الآن" : "لا توجد طلبات بعد"}</div>;
+  const card = (o: Order) => (
+    <article className="card" key={o.id}><div className="bd">
+      <div className="row between"><h3>{o.code}</h3><span className={"status " + o.status}>{STATUS_LABELS[o.status]}</span></div>
+      <div style={{ color: "var(--muted)", fontSize: 14 }}>
+        {o.type === "delivery" ? "🛵 توصيل" : "🏪 استلام"} · {o.customer_name} · <span dir="ltr">{o.customer_phone}</span>
+        {o.address && <><br />{o.address}</>}
+        <br />{new Date(o.created_at).toLocaleString("ar-SA")}
+      </div>
+      {o.lines.map((l, i) => (
+        <div key={i} style={{ fontSize: 15 }}>
+          • {l.name} × {l.qty}
+          {l.addons.length > 0 && <span style={{ color: "var(--muted)" }}> ({l.addons.map((a) => a.name).join("، ")})</span>}
+          {l.spice && <span style={{ color: "var(--muted)" }}> · {l.spice}</span>}
+          {l.note && <span style={{ color: "var(--brand)" }}> · {l.note}</span>}
+        </div>
+      ))}
+      <div className="row between" style={{ marginTop: 8 }}>
+        <b>{o.total} ر.س كاش</b>
+        <span className="row">
+          {nextStatus(o) && <button className="btn small" onClick={() => act(o, nextStatus(o)!)}>
+            {o.status === "new" ? "قبول وبدء التحضير" : STATUS_LABELS[nextStatus(o)!]}</button>}
+          {o.status !== "cancelled" && o.status !== "delivered" &&
+            <button className="btn danger small" onClick={() => confirm("إلغاء الطلب؟") && act(o, "cancelled")}>إلغاء</button>}
+        </span>
+      </div>
+    </div></article>
+  );
+  return kitchen
+    ? <div className="kitchen">{orders.map(card)}</div>
+    : <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(320px,1fr))" }}>{orders.map(card)}</div>;
+}
+
+function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: MenuItem[]; reload: () => void; flash: (m: string) => void }) {
+  const [form, setForm] = useState<MenuItem | null>(null);
+  const [bulk, setBulk] = useState("");
+  const [bulkCat, setBulkCat] = useState("");
+  const [newCat, setNewCat] = useState("");
+  const blank = (): MenuItem => ({ id: uid(), category_id: cats[0]?.id ?? "", name: "", description: "", price: 0, image_url: "", addons: [], spice: false, available: true, rating: 5 });
+
+  const saveForm = async () => {
+    if (!form || !form.name.trim() || form.price <= 0) return alert("اكتب اسم الطبق وسعرًا صحيحًا");
+    await saveItem(form); setForm(null); reload(); flash("تم حفظ الطبق ✅");
+  };
+  const bulkAdd = async () => {
+    const catId = bulkCat || cats[0]?.id;
+    if (!catId) return alert("أضف قسمًا أولًا");
+    let n = 0;
+    for (const line of bulk.split("\n").map((l) => l.trim()).filter(Boolean)) {
+      const m = line.match(/^(.+?)[\s,،-]+(\d+(?:\.\d+)?)\s*$/);
+      if (!m) continue;
+      await saveItem({ id: uid(), category_id: catId, name: m[1].trim(), description: "", price: Number(m[2]), image_url: "", addons: [], spice: false, available: true, rating: 5 });
+      n++;
+    }
+    setBulk(""); reload(); flash(`تمت إضافة ${n} صنف ✅`);
+  };
+
+  return (
+    <>
+      <section className="panel">
+        <div className="row between"><h2>الأطباق</h2>
+          <button className="btn small" onClick={() => setForm(blank())}>+ طبق يدوي</button></div>
+        <table><thead><tr><th>الطبق</th><th>القسم</th><th>السعر</th><th>متاح</th><th></th></tr></thead>
+          <tbody>{items.map((i) => (
+            <tr key={i.id}>
+              <td><b>{i.name}</b></td>
+              <td>{cats.find((c) => c.id === i.category_id)?.name ?? "—"}</td>
+              <td>{i.price} ر.س</td>
+              <td>{i.available ? "نعم" : "لا"}</td>
+              <td><span className="row">
+                <button className="btn ghost small" onClick={() => setForm({ ...i })}>تعديل</button>
+                <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { await deleteItem(i.id); reload(); } }}>حذف</button>
+              </span></td>
+            </tr>))}</tbody></table>
+      </section>
+
+      <section className="panel">
+        <h2>إضافة جماعية سريعة</h2>
+        <p style={{ color: "var(--muted)" }}>سطر لكل طبق: الاسم ثم السعر. مثال:<br />شاورما دجاج 18<br />عصير ليمون 12</p>
+        <label>القسم</label>
+        <select value={bulkCat} onChange={(e) => setBulkCat(e.target.value)}>
+          <option value="">اختر القسم…</option>
+          {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <label>الأطباق</label>
+        <textarea rows={5} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"شاورما دجاج 18\nبطاطس مقلية 10"} />
+        <button className="btn" style={{ marginTop: 14 }} onClick={bulkAdd}>إضافة الكل</button>
+      </section>
+
+      <section className="panel">
+        <h2>الأقسام</h2>
+        {cats.map((c) => (
+          <div className="line-item" key={c.id}>
+            <span style={{ flex: 1 }}><b>{c.name}</b> · {items.filter((i) => i.category_id === c.id).length} طبق</span>
+            <button className="btn danger small" onClick={async () => { if (confirm(`حذف قسم ${c.name} وأطباقه؟`)) { await deleteCategory(c.id); reload(); } }}>حذف</button>
+          </div>
+        ))}
+        <div className="row" style={{ marginTop: 14 }}>
+          <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="اسم قسم جديد" />
+          <button className="btn small" onClick={async () => { if (newCat.trim()) { await saveCategory({ id: uid(), name: newCat.trim(), sort: cats.length + 1 }); setNewCat(""); reload(); flash("تمت إضافة القسم ✅"); } }}>إضافة قسم</button>
+        </div>
+      </section>
+
+      {form && (
+        <div className="modal-bg" onClick={() => setForm(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>{items.some((i) => i.id === form.id) ? "تعديل طبق" : "طبق جديد"}</h2>
+            <label>الاسم</label>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <label>الوصف</label>
+            <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            <label>القسم</label>
+            <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
+              {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <label>السعر (ر.س)</label>
+            <input type="number" min="0" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} />
+            <label>صورة الطبق</label>
+            {form.image_url && <img src={form.image_url} alt="" style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 14 }} />}
+            <input type="file" accept="image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setForm({ ...form, image_url: await uploadImage(f) }); }} />
+            <label>رابط صورة (بديل عن الرفع)</label>
+            <input value={form.image_url.startsWith("data:") ? "" : form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://…" dir="ltr" />
+            <label>إضافات (سطر لكل إضافة: الاسم السعر)</label>
+            <textarea rows={3} defaultValue={form.addons.map((a) => `${a.name} ${a.price}`).join("\n")}
+              onChange={(e) => setForm({ ...form, addons: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const m = l.match(/^(.+?)\s+(\d+(?:\.\d+)?)$/); return m ? { name: m[1], price: Number(m[2]) } : { name: l, price: 0 }; }) })} />
+            <label className="check"><input type="checkbox" checked={form.spice} onChange={(e) => setForm({ ...form, spice: e.target.checked })} /> فيه خيار مستوى حرارة</label>
+            <label className="check"><input type="checkbox" checked={form.available} onChange={(e) => setForm({ ...form, available: e.target.checked })} /> متاح للطلب</label>
+            <div className="row" style={{ marginTop: 16 }}>
+              <button className="btn" style={{ flex: 1 }} onClick={saveForm}>حفظ</button>
+              <button className="btn ghost" onClick={() => setForm(null)}>إلغاء</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () => void; flash: (m: string) => void }) {
+  const [name, setName] = useState(""); const [fee, setFee] = useState(10); const [min, setMin] = useState(30);
+  return (
+    <section className="panel">
+      <h2>مناطق التوصيل</h2>
+      <table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
+        <tbody>{zones.map((z) => (
+          <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} ر.س</td><td>{z.min_order} ر.س</td>
+            <td><button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { await deleteZone(z.id); reload(); } }}>حذف</button></td></tr>
+        ))}</tbody></table>
+      <label>منطقة جديدة</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الحي" />
+      <div className="row">
+        <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></span>
+        <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" value={min} onChange={(e) => setMin(Number(e.target.value))} /></span>
+      </div>
+      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { if (name.trim()) { await saveZone({ id: uid(), name: name.trim(), fee, min_order: min }); setName(""); reload(); flash("تمت إضافة المنطقة ✅"); } }}>إضافة منطقة</button>
+    </section>
+  );
+}
+
+function SettingsTab({ settings, reload, flash }: { settings: Settings; reload: () => void; flash: (m: string) => void }) {
+  const [s, setS] = useState(settings);
+  const [pin, setPin] = useState("");
+  return (
+    <section className="panel">
+      <h2>إعدادات المطعم</h2>
+      <label>شعار المطعم</label>
+      {s.logo_url ? <img src={s.logo_url} alt="الشعار" style={{ height: 70, borderRadius: 14 }} />
+        : <div className="note">الشعار الافتراضي: <b>&gt;_ issa</b> — ارفع شعار مطعمك ليحل محله.</div>}
+      <input type="file" accept="image/*" style={{ marginTop: 10 }}
+        onChange={async (e) => { const f = e.target.files?.[0]; if (f) setS({ ...s, logo_url: await uploadImage(f) }); }} />
+      {s.logo_url && <button className="btn ghost small" style={{ marginTop: 8 }} onClick={() => setS({ ...s, logo_url: "" })}>إرجاع الشعار الافتراضي</button>}
+      <label>اسم المطعم</label>
+      <input value={s.restaurant_name} onChange={(e) => setS({ ...s, restaurant_name: e.target.value })} />
+      <label>عبارة تعريفية</label>
+      <input value={s.tagline} onChange={(e) => setS({ ...s, tagline: e.target.value })} />
+      <label>جوال المطعم</label>
+      <input value={s.phone} onChange={(e) => setS({ ...s, phone: e.target.value })} dir="ltr" style={{ textAlign: "right" }} />
+      <label>العنوان</label>
+      <input value={s.address} onChange={(e) => setS({ ...s, address: e.target.value })} />
+      <label className="check"><input type="checkbox" checked={s.is_open} onChange={(e) => setS({ ...s, is_open: e.target.checked })} /> المطعم يستقبل طلبات الآن</label>
+      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { await saveSettings(s); reload(); flash("تم حفظ الإعدادات ✅"); }}>حفظ الإعدادات</button>
+      {!supabaseConfigured && <>
+        <label style={{ marginTop: 26 }}>تغيير كلمة مرور اللوحة (وضع التجربة)</label>
+        <div className="row">
+          <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} placeholder="كلمة مرور جديدة (6+ خانات)" />
+          <button className="btn small" onClick={() => { if (pin.length >= 6) { localStorage.setItem("ros_admin_pin", pin); setPin(""); flash("تم تغيير كلمة المرور ✅"); } else alert("6 خانات فأكثر"); }}>تغيير</button>
+        </div>
+      </>}
+    </section>
+  );
+}

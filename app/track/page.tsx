@@ -1,0 +1,88 @@
+"use client";
+import Link from "next/link";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Header from "../Header";
+import { getOrder, subscribeOrders } from "@/lib/store";
+import { STATUS_FLOW, STATUS_LABELS, type Order } from "@/lib/types";
+
+function TrackInner() {
+  const params = useSearchParams();
+  const id = params.get("id");
+  const [order, setOrder] = useState<Order | null>(null);
+  const [mine, setMine] = useState<Order[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    const load = async () => {
+      if (id) setOrder(await getOrder(id));
+      const ids: string[] = JSON.parse(localStorage.getItem("ros_my_orders") ?? "[]");
+      const orders = (await Promise.all(ids.slice(0, 20).map(getOrder))).filter(Boolean) as Order[];
+      setMine(orders);
+      setLoaded(true);
+    };
+    load();
+    return subscribeOrders(load);
+  }, [id]);
+
+  const flow = order?.type === "pickup" ? STATUS_FLOW.filter((s) => s !== "on_the_way") : STATUS_FLOW;
+  const step = order ? flow.indexOf(order.status) : -1;
+
+  return (
+    <>
+      <Header />
+      <main className="wrap">
+        <h1 style={{ marginTop: 26 }}>تتبع الطلب</h1>
+        {id && loaded && !order && <div className="empty">لم نجد هذا الطلب</div>}
+        {order && (
+          <section className="panel">
+            <div className="row between">
+              <h2>{order.code}</h2>
+              <span className={"status " + order.status}>{STATUS_LABELS[order.status]}</span>
+            </div>
+            <p style={{ color: "var(--muted)" }}>
+              {order.type === "delivery" ? "🛵 توصيل إلى: " + order.address : "🏪 استلام من الفرع"} · {order.customer_name} · {order.customer_phone}
+            </p>
+            {order.status === "cancelled" ? (
+              <div className="err">تم إلغاء هذا الطلب. تواصل مع المطعم لأي استفسار.</div>
+            ) : (
+              <div className="timeline">
+                {flow.map((s, i) => (
+                  <div key={s}>
+                    <div className={"tstep" + (i <= step ? " done" : "")}>
+                      <span className="tdot">{i <= step ? "✓" : i + 1}</span>
+                      <b style={{ paddingTop: 2 }}>{STATUS_LABELS[s]}</b>
+                    </div>
+                    {i < flow.length - 1 && <div className="tline" />}
+                  </div>
+                ))}
+              </div>
+            )}
+            {order.lines.map((l, i) => (
+              <div className="line-item" key={i}>
+                <span style={{ flex: 1 }}>{l.name} × {l.qty}</span>
+                <b>{(l.price + l.addons.reduce((s, a) => s + a.price, 0)) * l.qty} ر.س</b>
+              </div>
+            ))}
+            <div className="total-row"><span>رسوم التوصيل</span><span>{order.delivery_fee} ر.س</span></div>
+            <div className="total-row big"><span>الإجمالي (كاش)</span><span>{order.total} ر.س</span></div>
+          </section>
+        )}
+        <section className="panel">
+          <h2>طلباتي على هذا الجهاز</h2>
+          {mine.length === 0 ? <p style={{ color: "var(--muted)" }}>لا توجد طلبات بعد. <Link href="/" style={{ color: "var(--brand)", fontWeight: 700 }}>اطلب الآن</Link></p>
+            : mine.map((o) => (
+              <Link key={o.id} href={`/track?id=${o.id}`} className="line-item" style={{ display: "flex" }}>
+                <span style={{ flex: 1 }}><b>{o.code}</b> · {o.total} ر.س</span>
+                <span className={"status " + o.status}>{STATUS_LABELS[o.status]}</span>
+              </Link>
+            ))}
+        </section>
+      </main>
+      <footer>© issa</footer>
+    </>
+  );
+}
+export default function TrackPage() {
+  return <Suspense><TrackInner /></Suspense>;
+}
