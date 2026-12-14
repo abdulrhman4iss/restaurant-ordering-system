@@ -18,7 +18,7 @@
 
 ## المميزات
 
-- 🍔 **منيو تفاعلي** بالصور والأسعار والأقسام والبحث
+- 🍔 **منيو تفاعلي** بالصور والأسعار والأقسام والبحث، مع خصم نسبة مئوية لكل طبق يضبطه المدير (يظهر السعر قبل/بعد الخصم للعميل)
 - 🛵 **طلبات توصيل واستلام** مع مناطق توصيل ورسوم وحد أدنى للطلب
 - 🔐 **تحقق برقم الجوال** أول مرة فقط
 - 👨‍🍳 **شاشة مطبخ** بحالات الطلب: جديد ← قيد التحضير ← جاهز ← في الطريق ← تم التسليم
@@ -51,7 +51,7 @@ Next.js · Supabase · Flutter (التطبيق لاحقًا بنفس الموا�
 
 ### 1) إنشاء مشروع Supabase
 1. من [supabase.com](https://supabase.com) أنشئ مشروعًا جديدًا (أو استخدم مشروعًا منفصلًا عن IT Academic).
-2. **SQL Editor**: شغّل `supabase/migrations/0001_init.sql` ثم `0002_announcement.sql` ثم `0003_order_privacy.sql` ثم `supabase/seed.sql`. ملف 0003 مهم للخصوصية: يمنع مفتاح anon العام من قراءة طلبات العملاء.
+2. **SQL Editor**: شغّل `supabase/migrations/0001_init.sql` ثم `0002_announcement.sql` ثم `0003_order_privacy.sql` ثم `0004_discount_percent.sql` ثم `supabase/seed.sql`. ملف 0003 مهم للخصوصية: يمنع مفتاح anon العام من قراءة طلبات العملاء.
 3. **Authentication → Users**: أنشئ مستخدم صاحب المطعم، وعطّل التسجيل العام (Sign-ups).
 4. **Project Settings → API**: انسخ `Project URL` و `anon public key`.
 

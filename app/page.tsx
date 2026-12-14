@@ -5,6 +5,15 @@ import Header from "./Header";
 import { useCart } from "@/lib/cart";
 import { getCategories, getItems, getSettings } from "@/lib/store";
 import type { Addon, Category, MenuItem, Settings } from "@/lib/types";
+import { clampDiscount, discountedPrice, fmtPct } from "@/lib/price";
+
+function Price({ item }: { item: MenuItem }) {
+  const pct = clampDiscount(item.discount_percent);
+  if (!pct) return <span className="price">{item.price} ر.س</span>;
+  return (<span className="price-wrap"><span className="old-price">{item.price} ر.س</span>
+    <span className="price">{discountedPrice(item.price, pct)} ر.س</span>
+    <span className="discount-badge">خصم {fmtPct(pct)}%</span></span>);
+}
 
 const norm = (s: string) => s
   .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
@@ -55,7 +64,7 @@ export default function MenuPage() {
   const openItem = (i: MenuItem) => { setSel(i); setQty(1); setAddons([]); setSpice("بدون"); setNote(""); };
   const addToCart = () => {
     if (!sel) return;
-    cart.add({ item_id: sel.id, name: sel.name, price: sel.price, qty, addons, spice: sel.spice ? spice : undefined, note: note || undefined });
+    cart.add({ item_id: sel.id, name: sel.name, price: discountedPrice(sel.price, sel.discount_percent), original_price: sel.price, discount_percent: clampDiscount(sel.discount_percent), qty, addons, spice: sel.spice ? spice : undefined, note: note || undefined });
     setSel(null);
   };
 
@@ -97,7 +106,7 @@ export default function MenuPage() {
                     <div className="row between"><h3>{i.name}</h3><span className="badge">★ {Number(i.rating).toFixed(1)}</span></div>
                     <p className="desc">{i.description}</p>
                     <div className="row between">
-                      <span className="price">{i.price} ر.س</span>
+                      <Price item={i} />
                       <button className="btn small" onClick={() => openItem(i)} disabled={settings ? !settings.is_open : false}>أضف للسلة</button>
                     </div>
                   </div>
@@ -121,7 +130,7 @@ export default function MenuPage() {
             {sel.image_url && <img src={sel.image_url} alt={sel.name} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 200, objectFit: "cover", borderRadius: 16 }} />}
             <h2 style={{ marginBottom: 4 }}>{sel.name}</h2>
             <p style={{ color: "var(--muted)", marginTop: 0 }}>{sel.description}</p>
-            <div className="price">{sel.price} ر.س</div>
+            <div><Price item={sel} /></div>
             {sel.addons.length > 0 && <>
               <label>إضافات</label>
               {sel.addons.map((a) => (
@@ -149,7 +158,7 @@ export default function MenuPage() {
                 <button onClick={() => setQty(Math.min(99, qty + 1))} aria-label="زيادة الكمية">+</button>
               </span>
               <button className="btn" onClick={addToCart} disabled={settings ? !settings.is_open : false}>
-                أضف · {(sel.price + addons.reduce((s, a) => s + a.price, 0)) * qty} ر.س
+                أضف · {Math.round((discountedPrice(sel.price, sel.discount_percent) + addons.reduce((s, a) => s + a.price, 0)) * qty * 100) / 100} ر.س
               </button>
             </div>
           </div>

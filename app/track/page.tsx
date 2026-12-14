@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Header from "../Header";
 import { getOrder, subscribeOrders } from "@/lib/store";
 import { STATUS_FLOW, STATUS_LABELS, type Order } from "@/lib/types";
+import { clampDiscount, fmtPct } from "@/lib/price";
 
 function TrackInner() {
   const params = useSearchParams();
@@ -67,8 +68,8 @@ function TrackInner() {
             )}
             {order.lines.map((l, i) => (
               <div className="line-item" key={i}>
-                <span style={{ flex: 1 }}>{l.name} × {l.qty}</span>
-                <b>{(l.price + l.addons.reduce((s, a) => s + a.price, 0)) * l.qty} ر.س</b>
+                <span style={{ flex: 1 }}>{l.name} × {l.qty}{clampDiscount(l.discount_percent) > 0 && <> <span className="discount-badge">خصم {fmtPct(l.discount_percent)}%</span>{l.original_price !== undefined && <span className="old-price" style={{ marginInlineStart: 6 }}>{l.original_price} ر.س</span>}</>}</span>
+                <b>{Math.round((l.price + l.addons.reduce((s, a) => s + a.price, 0)) * l.qty * 100) / 100} ر.س</b>
               </div>
             ))}
             <div className="total-row"><span>رسوم التوصيل</span><span>{order.delivery_fee} ر.س</span></div>

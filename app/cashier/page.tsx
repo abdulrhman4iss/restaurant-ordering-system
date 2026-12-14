@@ -4,6 +4,7 @@ import Link from "next/link";
 import Header from "../Header";
 import { getOrders, subscribeOrders, updateOrderStatus } from "@/lib/store";
 import { STATUS_LABELS, type Order, type OrderStatus } from "@/lib/types";
+import { clampDiscount, fmtPct } from "@/lib/price";
 
 /** Cashier dashboard: live orders only — accept/prepare/ready/on-the-way/
  *  delivered/cancel + today stats. No menu/settings access. */
@@ -123,7 +124,7 @@ export default function CashierPage() {
         </div>
         {o.lines.map((l, i) => (
           <div key={i} style={{ fontSize: 15 }}>
-            • {l.name} × {l.qty}
+            • {l.name} × {l.qty}{clampDiscount(l.discount_percent) > 0 && <span className="discount-badge" style={{ marginInlineStart: 6 }}>خصم {fmtPct(l.discount_percent)}%</span>}
             {l.addons.length > 0 && <span style={{ color: "var(--muted)" }}> ({l.addons.map((a) => a.name).join("، ")})</span>}
             {l.spice && <span style={{ color: "var(--muted)" }}> · {l.spice}</span>}
             {l.note && <span style={{ color: "var(--brand)" }}> · {l.note}</span>}

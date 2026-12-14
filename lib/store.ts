@@ -1,6 +1,7 @@
 import { seedCategories, seedItems, seedSettings, seedZones } from "./seed";
 import { supabase, supabaseConfigured } from "./supabase";
 import type { Category, DeliveryZone, MenuItem, Order, OrderStatus, Settings } from "./types";
+import { clampDiscount, discountedPrice } from "./price";
 
 /**
  * Data layer. When Supabase env vars are set, everything reads/writes
@@ -63,13 +64,17 @@ export async function deleteCategory(id: string) {
   }
   await api("deleteCategory", { id });
 }
+const normItem = (i: MenuItem): MenuItem => ({ ...i, price: money(i.price),
+  discount_percent: clampDiscount(i.discount_percent), rating: Number(i.rating ?? 0),
+  addons: (Array.isArray(i.addons) ? i.addons : []).map((a) => ({ name: a.name, price: money(a.price) })) });
 export async function getItems(): Promise<MenuItem[]> {
-  if (!supabaseConfigured) return local("items", seedItems);
+  if (!supabaseConfigured) return local<MenuItem[]>("items", seedItems).map(normItem);
   const { data, error } = await supabase().from("menu_items").select("*").order("name");
   if (error) throw error;
-  return ((data ?? []) as MenuItem[]).map((i) => ({ ...i, price: money(i.price), rating: Number(i.rating ?? 0), addons: (i.addons ?? []).map((a) => ({ name: a.name, price: money(a.price) })) }));
+  return ((data ?? []) as MenuItem[]).map(normItem);
 }
-export async function saveItem(item: MenuItem) {
+export async function saveItem(raw: MenuItem) {
+  const item = normItem(raw);
   if (!supabaseConfigured) {
     const all = local<MenuItem[]>("items", seedItems);
     const i = all.findIndex((x) => x.id === item.id);
@@ -112,14 +117,38 @@ export async function createOrder(o: Omit<Order, "id" | "code" | "created_at" | 
     const all = local<Order[]>("orders", []);
     const existing = all.find((x) => x.id === order.id);
     if (existing) return existing; // duplicate submit / retry
-    all.unshift(order); saveLocal("orders", all);
-    return order;
+    // Demo parity with server: recompute discounted prices/fees from data.
+    const menu = local<MenuItem[]>("items", seedItems).map(normItem);
+    let subtotal = 0;
+    const lines = order.lines.map((l) => {
+      const item = menu.find((i) => i.id === l.item_id);
+      if (!item || !item.available) throw new Error("صنف غير متاح: " + l.name);
+      const qty = Math.min(99, Math.max(1, Math.floor(Number(l.qty)) || 1));
+      const wanted = (l.addons ?? []).map((a) => a.name);
+      const addons = item.addons.filter((a) => wanted.includes(a.name));
+      const unit = discountedPrice(item.price, item.discount_percent);
+      subtotal = money(subtotal + (unit + addons.reduce((s, a) => s + a.price, 0)) * qty);
+      return { ...l, name: item.name, price: unit, qty, addons,
+        original_price: item.price, discount_percent: item.discount_percent };
+    });
+    let fee = 0;
+    if (order.type === "delivery") {
+      const zone = local<DeliveryZone[]>("zones", seedZones).find((z) => z.id === order.zone_id);
+      if (!zone) throw new Error("منطقة توصيل غير صحيحة");
+      if (subtotal < money(zone.min_order)) throw new Error(`الحد الأدنى للطلب في ${zone.name} هو ${money(zone.min_order)} ر.س`);
+      fee = money(zone.fee);
+    }
+    const finalOrder = { ...order, lines, subtotal, delivery_fee: fee, total: money(subtotal + fee) };
+    all.unshift(finalOrder); saveLocal("orders", all);
+    return finalOrder;
   }
   const d = await api("createOrder", order);
   return d.data as Order;
 }
 const normOrder = (o: Order): Order => ({ ...o, subtotal: money(o.subtotal), delivery_fee: money(o.delivery_fee), total: money(o.total),
   lines: (Array.isArray(o.lines) ? o.lines : []).map((l) => ({ ...l, price: money(l.price), qty: Number(l.qty) || 1,
+    original_price: l.original_price === undefined ? undefined : money(l.original_price),
+    discount_percent: clampDiscount(l.discount_percent),
     addons: (Array.isArray(l.addons) ? l.addons : []).filter((a) => a && typeof a.name === "string")
       .map((a) => ({ name: a.name, price: money(a.price) })) })) });
 export async function getOrders(): Promise<Order[]> {

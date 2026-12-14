@@ -26,6 +26,7 @@ create table if not exists public.menu_items (
   name text not null,
   description text not null default '',
   price numeric(10,2) not null check (price >= 0),
+  discount_percent numeric(5,2) not null default 0 check (discount_percent >= 0 and discount_percent <= 100),
   image_url text not null default '',
   addons jsonb not null default '[]'::jsonb,
   spice boolean not null default false,

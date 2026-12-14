@@ -115,6 +115,10 @@ label{font-size:14px;font-weight:600;display:block;margin:14px 0 6px}
 .card h3{margin:0;font-size:17.5px;line-height:1.45}
 .card .desc{color:var(--muted);font-size:14px;line-height:1.7;flex:1;margin:0}
 .price{font-weight:700;color:var(--brand-ink);font-size:17.5px;white-space:nowrap}
+.price-wrap{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}
+.old-price{color:var(--muted);text-decoration:line-through;text-decoration-thickness:2px;font-size:14.5px;white-space:nowrap}
+.discount-badge{display:inline-block;background:#146c3a;color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap;vertical-align:middle}
+html[data-theme="dark"] .discount-badge{background:#1e7a46;color:#eafff1}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .row.between{justify-content:space-between}
 .badge{background:var(--badge-bg);color:var(--brand-ink);border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;white-space:nowrap}

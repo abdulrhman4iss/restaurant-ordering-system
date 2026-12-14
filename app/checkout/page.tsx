@@ -8,6 +8,7 @@ import { sendOtp, verifiedPhone, verifyOtp } from "@/lib/otp";
 import { isValidPhone, normalizePhone, sanitizePhoneInput, toLatinDigits } from "@/lib/phone";
 import { createOrder, getSettings, getZones, uid } from "@/lib/store";
 import type { DeliveryZone, OrderType } from "@/lib/types";
+import { clampDiscount, fmtPct } from "@/lib/price";
 
 export default function CheckoutPage() {
   const cart = useCart();
@@ -123,7 +124,8 @@ export default function CheckoutPage() {
               {cart.lines.map((l, i) => (
                 <div className="line-item" key={i}>
                   <div style={{ flex: 1 }}>
-                    <b>{l.name}</b>
+                    <b>{l.name}</b>{clampDiscount(l.discount_percent) > 0 && <> <span className="discount-badge">خصم {fmtPct(l.discount_percent)}%</span>
+                      {l.original_price !== undefined && <span className="old-price" style={{ marginInlineStart: 6 }}>{l.original_price} ر.س</span>}</>}
                     {l.addons.length > 0 && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.addons.map((a) => a.name).join("، ")}</div>}
                     {l.spice && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>الحرارة: {l.spice}</div>}
                     {l.note && <div style={{ color: "var(--muted)", fontSize: 13.5 }}>{l.note}</div>}

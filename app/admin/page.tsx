@@ -11,6 +11,7 @@ import {
   STATUS_FLOW, STATUS_LABELS, type Category, type DeliveryZone, type MenuItem,
   type Order, type OrderStatus, type Settings,
 } from "@/lib/types";
+import { clampDiscount, discountedPrice, fmtPct } from "@/lib/price";
 
 type Tab = "orders" | "kitchen" | "menu" | "zones" | "settings";
 const nextStatus = (o: Order): OrderStatus | null => {
@@ -135,7 +136,7 @@ function OrdersTab({ orders, kitchen, reload }: { orders: Order[]; kitchen: bool
       </div>
       {o.lines.map((l, i) => (
         <div key={i} style={{ fontSize: 15 }}>
-          • {l.name} × {l.qty}
+          • {l.name} × {l.qty}{clampDiscount(l.discount_percent) > 0 && <span className="discount-badge" style={{ marginInlineStart: 6 }}>خصم {fmtPct(l.discount_percent)}%</span>}
           {l.addons.length > 0 && <span style={{ color: "var(--muted)" }}> ({l.addons.map((a) => a.name).join("، ")})</span>}
           {l.spice && <span style={{ color: "var(--muted)" }}> · {l.spice}</span>}
           {l.note && <span style={{ color: "var(--brand)" }}> · {l.note}</span>}
@@ -161,20 +162,35 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
   const [form, setForm] = useState<MenuItem | null>(null);
   const [bulk, setBulk] = useState("");
   const [bulkCat, setBulkCat] = useState("");
+  const [bulkDiscount, setBulkDiscount] = useState(0);
   const [newCat, setNewCat] = useState("");
-  const blank = (): MenuItem => ({ id: uid(), category_id: cats[0]?.id ?? "", name: "", description: "", price: 0, image_url: "", addons: [], spice: false, available: true, rating: 5 });
+  const [filterCat, setFilterCat] = useState("all");
+  const [menuQ, setMenuQ] = useState("");
+  const [editCat, setEditCat] = useState<Category | null>(null);
+  const blank = (): MenuItem => ({ id: uid(), category_id: filterCat !== "all" ? filterCat : cats[0]?.id ?? "", name: "", description: "", price: 0, discount_percent: 0, image_url: "", addons: [], spice: false, available: true, rating: 5 });
+  const visibleItems = items.filter((i) =>
+    (filterCat === "all" || i.category_id === filterCat) &&
+    (!menuQ.trim() || i.name.includes(menuQ.trim())));
+  const groups = (filterCat === "all" ? cats : cats.filter((c) => c.id === filterCat))
+    .map((c) => ({ cat: c, list: visibleItems.filter((i) => i.category_id === c.id) }))
+    .filter((g) => g.list.length > 0 || !menuQ.trim());
+  const orphanItems = filterCat === "all" ? visibleItems.filter((i) => !cats.some((c) => c.id === i.category_id)) : [];
 
   const saveForm = async () => {
     if (!form || !form.name.trim() || !(form.price > 0)) return alert("اكتب اسم الطبق وسعرًا صحيحًا");
+    if (!Number.isFinite(form.discount_percent) || form.discount_percent < 0 || form.discount_percent > 100)
+      return alert("نسبة الخصم يجب أن تكون بين 0 و 100");
     if (!form.category_id) return alert("أضف قسمًا أولًا ثم اختره للطبق");
     if (form.addons.some((a) => !a.name.trim() || !(a.price >= 0))) return alert("راجع الإضافات: الاسم والسعر لكل إضافة");
-    try { await saveItem({ ...form, name: form.name.trim(), rating: Math.min(5, Math.max(0, form.rating || 5)) }); }
+    try { await saveItem({ ...form, name: form.name.trim(), discount_percent: clampDiscount(form.discount_percent), rating: Math.min(5, Math.max(0, form.rating || 5)) }); }
     catch (e) { return alert("تعذر حفظ الطبق: " + (e instanceof Error ? e.message : "")); }
     setForm(null); reload(); flash("تم حفظ الطبق ✅");
   };
   const bulkAdd = async () => {
     const catId = bulkCat || cats[0]?.id;
     if (!catId) return alert("أضف قسمًا أولًا");
+    if (!Number.isFinite(bulkDiscount) || bulkDiscount < 0 || bulkDiscount > 100)
+      return alert("نسبة خصم الإضافة الجماعية يجب أن تكون بين 0 و 100");
     let n = 0;
     let badLines = 0;
     const seen = new Set(items.map((i) => i.name.trim()));
@@ -183,7 +199,7 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
         const m = line.match(/^(.+?)[\s,،-]+(\d+(?:\.\d+)?)\s*$/);
         if (!m || !(Number(m[2]) > 0) || seen.has(m[1].trim())) { badLines++; continue; }
         seen.add(m[1].trim());
-        await saveItem({ id: uid(), category_id: catId, name: m[1].trim(), description: "", price: Number(m[2]), image_url: "", addons: [], spice: false, available: true, rating: 5 });
+        await saveItem({ id: uid(), category_id: catId, name: m[1].trim(), description: "", price: Number(m[2]), discount_percent: clampDiscount(bulkDiscount), image_url: "", addons: [], spice: false, available: true, rating: 5 });
         n++;
       }
     } catch (e) { reload(); return alert(`توقفت الإضافة بعد ${n} صنف: ` + (e instanceof Error ? e.message : "")); }
@@ -193,20 +209,37 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
   return (
     <>
       <section className="panel">
-        <div className="row between"><h2>الأطباق</h2>
+        <div className="row between"><h2>الأطباق ({items.length})</h2>
           <button className="btn small" onClick={() => setForm(blank())}>+ طبق يدوي</button></div>
-        <div className="table-wrap"><table><thead><tr><th>الطبق</th><th>القسم</th><th>السعر</th><th>متاح</th><th></th></tr></thead>
-          <tbody>{items.length === 0 && <tr><td colSpan={5} style={{ color: "var(--muted)" }}>لا أطباق بعد — أضف أول طبق من زر «+ طبق يدوي» أو الإضافة الجماعية.</td></tr>}{items.map((i) => (
-            <tr key={i.id}>
-              <td><b>{i.name}</b></td>
-              <td>{cats.find((c) => c.id === i.category_id)?.name ?? "—"}</td>
-              <td>{i.price} ر.س</td>
-              <td>{i.available ? "نعم" : "لا"}</td>
-              <td><span className="row">
-                <button className="btn ghost small" onClick={() => setForm({ ...i })}>تعديل</button>
-                <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { try { await deleteItem(i.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
-              </span></td>
-            </tr>))}</tbody></table></div>
+        <div className="row" style={{ marginTop: 10 }}>
+          <span style={{ flex: 1, minWidth: 180 }}><label>تصفية حسب القسم</label>
+            <select value={filterCat} onChange={(e) => setFilterCat(e.target.value)}>
+              <option value="all">كل الأقسام</option>
+              {cats.map((c) => <option key={c.id} value={c.id}>{c.name} ({items.filter((i) => i.category_id === c.id).length})</option>)}
+            </select></span>
+          <span style={{ flex: 1, minWidth: 180 }}><label>بحث بالاسم</label>
+            <input value={menuQ} onChange={(e) => setMenuQ(e.target.value)} placeholder="ابحث عن طبق…" /></span>
+        </div>
+        {items.length === 0 && <div className="empty">لا أطباق بعد — أضف أول طبق من زر «+ طبق يدوي» أو الإضافة الجماعية.</div>}
+        {items.length > 0 && visibleItems.length === 0 && <div className="empty">لا أطباق مطابقة للتصفية/البحث.</div>}
+        {[...groups, ...(orphanItems.length ? [{ cat: { id: "__orphan", name: "بدون قسم", sort: 9999 }, list: orphanItems }] : [])].map(({ cat, list }) => (
+          <div key={cat.id} style={{ marginTop: 18 }}>
+            <h3 style={{ margin: "0 0 6px" }}>{cat.name} <span style={{ color: "var(--muted)", fontSize: 13.5 }}>({list.length} طبق)</span></h3>
+            <div className="table-wrap"><table><thead><tr><th>الطبق</th><th>السعر</th><th>الخصم</th><th>بعد الخصم</th><th>متاح</th><th></th></tr></thead>
+              <tbody>{list.length === 0 && <tr><td colSpan={6} style={{ color: "var(--muted)" }}>لا أطباق في هذا القسم بعد.</td></tr>}{list.map((i) => (
+                <tr key={i.id}>
+                  <td><b>{i.name}</b>{i.description && <div style={{ color: "var(--muted)", fontSize: 13 }}>{i.description}</div>}</td>
+                  <td>{clampDiscount(i.discount_percent) > 0 ? <span className="old-price">{i.price} ر.س</span> : `${i.price} ر.س`}</td>
+                  <td>{clampDiscount(i.discount_percent) > 0 ? <span className="discount-badge">خصم {fmtPct(i.discount_percent)}%</span> : "—"}</td>
+                  <td><b>{discountedPrice(i.price, i.discount_percent)} ر.س</b></td>
+                  <td>{i.available ? "نعم" : "لا"}</td>
+                  <td><span className="row">
+                    <button className="btn ghost small" onClick={() => setForm({ ...i, discount_percent: clampDiscount(i.discount_percent) })}>تعديل</button>
+                    <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${i.name}؟`)) { try { await deleteItem(i.id); reload(); flash("تم حذف الطبق ✅"); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
+                  </span></td>
+                </tr>))}</tbody></table></div>
+          </div>
+        ))}
       </section>
 
       <section className="panel">
@@ -217,6 +250,9 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
           <option value="">اختر القسم…</option>
           {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        <label>خصم لكل الأطباق المضافة (%) — اختياري</label>
+        <input type="number" min="0" max="100" step="1" value={bulkDiscount || ""} placeholder="0"
+          onChange={(e) => setBulkDiscount(e.target.value === "" ? 0 : Number(toLatinDigits(e.target.value)))} />
         <label>الأطباق</label>
         <textarea rows={5} value={bulk} onChange={(e) => setBulk(e.target.value)} placeholder={"شاورما دجاج 18\nبطاطس مقلية 10"} />
         <button className="btn" style={{ marginTop: 14 }} onClick={bulkAdd}>إضافة الكل</button>
@@ -226,7 +262,17 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
         <h2>الأقسام</h2>
         {cats.map((c) => (
           <div className="line-item" key={c.id}>
+            {editCat?.id === c.id ? <>
+              <input style={{ flex: 1 }} value={editCat.name} onChange={(e) => setEditCat({ ...editCat, name: e.target.value })} aria-label="اسم القسم" />
+              <button className="btn small" onClick={async () => { const nm = editCat.name.trim().replace(/\s+/g, " ");
+                if (!nm) return alert("اكتب اسم القسم");
+                if (cats.some((x) => x.id !== c.id && x.name.trim().replace(/\s+/g, " ") === nm)) return alert("هذا القسم موجود أصلًا");
+                try { await saveCategory({ ...c, name: nm }); setEditCat(null); reload(); flash("تم تعديل القسم ✅"); } catch (e) { alert("تعذر تعديل القسم: " + (e instanceof Error ? e.message : "")); } }}>حفظ</button>
+              <button className="btn ghost small" onClick={() => setEditCat(null)}>إلغاء</button>
+            </> : <>
             <span style={{ flex: 1 }}><b>{c.name}</b> · {items.filter((i) => i.category_id === c.id).length} طبق</span>
+            <button className="btn ghost small" onClick={() => setEditCat({ ...c })}>تعديل</button>
+            </>}
             <button className="btn danger small" onClick={async () => { if (confirm(`حذف قسم ${c.name} وأطباقه؟`)) { try { await deleteCategory(c.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
           </div>
         ))}
@@ -252,8 +298,16 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
             <select value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}>
               {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <label>السعر (ر.س)</label>
-            <input type="number" min="0" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(e.target.value) })} />
+            <label>السعر قبل الخصم (ر.س)</label>
+            <input type="number" min="0" step="0.01" value={form.price || ""} onChange={(e) => setForm({ ...form, price: Number(toLatinDigits(e.target.value)) })} />
+            <label>نسبة الخصم (%) — 0 بدون خصم</label>
+            <input type="number" min="0" max="100" step="1" value={form.discount_percent || ""} placeholder="0"
+              onChange={(e) => setForm({ ...form, discount_percent: e.target.value === "" ? 0 : Number(toLatinDigits(e.target.value)) })} />
+            {form.price > 0 && <div className="note" style={{ marginTop: 10 }}>
+              {clampDiscount(form.discount_percent) > 0
+                ? <>السعر للعميل: <span className="old-price">{form.price} ر.س</span> <b>{discountedPrice(form.price, form.discount_percent)} ر.س</b> <span className="discount-badge">خصم {fmtPct(form.discount_percent)}%</span></>
+                : <>السعر للعميل: <b>{form.price} ر.س</b> (بدون خصم)</>}
+            </div>}
             <label>صورة الطبق</label>
             {form.image_url && <img src={form.image_url} alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} style={{ width: "100%", height: 150, objectFit: "cover", borderRadius: 14 }} />}
             <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { try { setForm({ ...form, image_url: await uploadImage(f) }); } catch (e) { alert(e instanceof Error ? e.message : "تعذر رفع الصورة"); } } }} />
@@ -276,25 +330,42 @@ function MenuTab({ cats, items, reload, flash }: { cats: Category[]; items: Menu
 }
 
 function ZonesTab({ zones, reload, flash }: { zones: DeliveryZone[]; reload: () => void; flash: (m: string) => void }) {
+  const [editing, setEditing] = useState<DeliveryZone | null>(null);
   const [name, setName] = useState(""); const [fee, setFee] = useState(10); const [min, setMin] = useState(30);
+  const startEdit = (z: DeliveryZone) => { setEditing(z); setName(z.name); setFee(z.fee); setMin(z.min_order); };
+  const reset = () => { setEditing(null); setName(""); setFee(10); setMin(30); };
+  const save = async () => {
+    const nm = name.trim().replace(/\s+/g, " ");
+    if (!nm || !Number.isFinite(fee) || !Number.isFinite(min) || fee < 0 || min < 0)
+      return alert("اكتب اسم المنطقة ورسومًا وحدًا أدنى صحيحين");
+    if (zones.some((z) => z.id !== editing?.id && z.name.trim() === nm)) return alert("هذه المنطقة موجودة أصلًا");
+    try {
+      await saveZone({ id: editing?.id ?? uid(), name: nm,
+        fee: Math.round(fee * 100) / 100, min_order: Math.round(min * 100) / 100 });
+      flash(editing ? "تم تعديل المنطقة ✅" : "تمت إضافة المنطقة ✅"); reset(); reload();
+    } catch (e) { alert("تعذر حفظ المنطقة: " + (e instanceof Error ? e.message : "")); }
+  };
   return (
     <section className="panel">
-      <h2>مناطق التوصيل</h2>
+      <h2>مناطق التوصيل ({zones.length})</h2>
       <div className="table-wrap"><table><thead><tr><th>المنطقة</th><th>الرسوم</th><th>الحد الأدنى</th><th></th></tr></thead>
         <tbody>{zones.length === 0 && <tr><td colSpan={4} style={{ color: "var(--muted)" }}>لا مناطق توصيل بعد — أضف أول منطقة من الأسفل.</td></tr>}{zones.map((z) => (
           <tr key={z.id}><td><b>{z.name}</b></td><td>{z.fee} ر.س</td><td>{z.min_order} ر.س</td>
-            <td><button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { try { await deleteZone(z.id); reload(); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button></td></tr>
+            <td><span className="row">
+              <button className="btn ghost small" onClick={() => startEdit(z)}>تعديل</button>
+              <button className="btn danger small" onClick={async () => { if (confirm(`حذف ${z.name}؟`)) { try { await deleteZone(z.id); if (editing?.id === z.id) reset(); reload(); flash("تم حذف المنطقة ✅"); } catch (e) { alert("تعذر الحذف: " + (e instanceof Error ? e.message : "")); } } }}>حذف</button>
+            </span></td></tr>
         ))}</tbody></table></div>
-      <label>منطقة جديدة</label>
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الحي" />
+      <label>{editing ? `تعديل منطقة: ${editing.name}` : "منطقة جديدة"}</label>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم الحي أو المنطقة" />
       <div className="row">
-        <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" min="0" value={fee} onChange={(e) => setFee(Number(e.target.value))} /></span>
-        <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" min="0" value={min} onChange={(e) => setMin(Number(e.target.value))} /></span>
+        <span style={{ flex: 1 }}><label>الرسوم</label><input type="number" min="0" step="0.01" value={fee} onChange={(e) => setFee(Number(toLatinDigits(e.target.value)))} /></span>
+        <span style={{ flex: 1 }}><label>الحد الأدنى</label><input type="number" min="0" step="0.01" value={min} onChange={(e) => setMin(Number(toLatinDigits(e.target.value)))} /></span>
       </div>
-      <button className="btn" style={{ marginTop: 14 }} onClick={async () => { const nm = name.trim().replace(/\s+/g, " ");
-        if (!nm || !Number.isFinite(fee) || !Number.isFinite(min) || fee < 0 || min < 0) return alert("اكتب اسم المنطقة ورسومًا وحدًا أدنى صحيحين");
-        if (zones.some((z) => z.name.trim() === nm)) return alert("هذه المنطقة موجودة أصلًا");
-        try { await saveZone({ id: uid(), name: nm, fee, min_order: min }); setName(""); reload(); flash("تمت إضافة المنطقة ✅"); } catch (e) { alert("تعذر إضافة المنطقة: " + (e instanceof Error ? e.message : "")); } }}>إضافة منطقة</button>
+      <div className="row" style={{ marginTop: 14 }}>
+        <button className="btn" onClick={save}>{editing ? "حفظ التعديل" : "إضافة منطقة"}</button>
+        {editing && <button className="btn ghost" onClick={reset}>إلغاء التعديل</button>}
+      </div>
     </section>
   );
 }

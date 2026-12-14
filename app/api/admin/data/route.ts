@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { roleFromRequest } from "@/lib/auth";
 import { clientIp, rateLimited } from "@/lib/ratelimit";
+import { clampDiscount, discountedPrice } from "@/lib/price";
 
 /**
  * Server-side data gateway.
@@ -47,12 +48,16 @@ function clean(action: string, pl: any): any | string {
     case "saveItem": {
       if (!idOk(pl.id) || !idOk(pl.category_id) || !str(pl.name, 120)) return "اكتب اسم الطبق واختر قسمه";
       if (!moneyOk(pl.price) || Number(pl.price) <= 0) return "سعر الطبق غير صحيح";
+      if (pl.discount_percent !== undefined && pl.discount_percent !== null &&
+          (!Number.isFinite(Number(pl.discount_percent)) || Number(pl.discount_percent) < 0 || Number(pl.discount_percent) > 100))
+        return "نسبة الخصم يجب أن تكون بين 0 و 100";
       if (!urlOk(pl.image_url)) return "رابط صورة الطبق غير صحيح";
       const addons = (Array.isArray(pl.addons) ? pl.addons : []).slice(0, 20);
       if (addons.some((a: any) => !str(a?.name, 80) || !moneyOk(a?.price, 10000))) return "راجع إضافات الطبق";
       const seen = new Set<string>();
       return { id: pl.id, category_id: pl.category_id, name: str(pl.name, 120),
         description: str(pl.description, 500), price: Math.round(Number(pl.price) * 100) / 100,
+        discount_percent: clampDiscount(pl.discount_percent),
         image_url: str(pl.image_url, 2000),
         addons: addons.filter((a: any) => !seen.has(str(a.name,80)) && seen.add(str(a.name,80)))
           .map((a: any) => ({ name: str(a.name, 80), price: Math.round(Number(a.price) * 100) / 100 })),
@@ -185,9 +190,12 @@ export async function POST(req: Request) {
           const qty = Math.min(99, Math.max(1, Math.floor(num(l.qty)) || 1));
           const wanted: string[] = (l.addons ?? []).map((a: any) => a.name);
           const addons = (item.addons ?? []).filter((a: any) => wanted.includes(a.name))
-            .map((a: any) => ({ name: a.name, price: num(a.price) }));
-          subtotal += (num(item.price) + addons.reduce((x: number, a: any) => x + a.price, 0)) * qty;
-          return { item_id: item.id, name: item.name, price: num(item.price), qty, addons,
+            .map((a: any) => ({ name: a.name, price: Math.round(num(a.price) * 100) / 100 }));
+          const pct = clampDiscount(item.discount_percent);
+          const unit = discountedPrice(num(item.price), pct);
+          subtotal = Math.round((subtotal + (unit + addons.reduce((x: number, a: any) => x + a.price, 0)) * qty) * 100) / 100;
+          return { item_id: item.id, name: item.name, price: unit, qty, addons,
+            original_price: Math.round(num(item.price) * 100) / 100, discount_percent: pct,
             spice: ["بدون","خفيف","وسط","حار"].includes(l.spice) ? l.spice : undefined, note: String(l.note ?? "").slice(0, 200) || undefined };
         });
         let fee = 0;
@@ -196,7 +204,7 @@ export async function POST(req: Request) {
           const { data: zone } = await s.from("delivery_zones").select("*").eq("id", o.zone_id).single();
           if (!zone) return bad("منطقة توصيل غير صحيحة");
           if (subtotal < num(zone.min_order)) return bad(`الحد الأدنى للطلب في ${zone.name} هو ${num(zone.min_order)} ر.س`);
-          fee = num(zone.fee);
+          fee = Math.round(num(zone.fee) * 100) / 100;
         } else if (o.type !== "pickup") return bad("طريقة استلام غير صحيحة");
         const order = {
           id: o.id, code: o.code, type: o.type, status: "new",
@@ -204,7 +212,7 @@ export async function POST(req: Request) {
           customer_phone: String(o.customer_phone),
           address: o.type === "delivery" ? String(o.address).trim().slice(0, 300) : "",
           zone_id: o.type === "delivery" ? o.zone_id : null,
-          lines, subtotal, delivery_fee: fee, total: subtotal + fee, payment: "cash",
+          lines, subtotal, delivery_fee: fee, total: Math.round((subtotal + fee) * 100) / 100, payment: "cash",
         };
         const { data, error } = await s.from("orders").insert(order).select().single();
         if (error) {

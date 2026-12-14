@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { OrderLine } from "./types";
+import { clampDiscount } from "./price";
 
 interface CartCtx {
   lines: OrderLine[]; add: (l: OrderLine) => void; remove: (i: number) => void;
@@ -23,6 +24,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
           addons: (Array.isArray(l.addons) ? l.addons : [])
             .filter((a: any) => a && typeof a.name === "string" && Number.isFinite(Number(a.price)) && Number(a.price) >= 0)
             .slice(0, 20).map((a: any) => ({ name: String(a.name).slice(0, 80), price: money(Number(a.price)) })),
+          original_price: Number.isFinite(Number(l.original_price)) && Number(l.original_price) >= 0 ? money(Number(l.original_price)) : undefined,
+          discount_percent: clampDiscount(l.discount_percent),
           spice: typeof l.spice === "string" ? l.spice.slice(0, 30) : undefined,
           note: typeof l.note === "string" ? l.note.slice(0, 200) : undefined })));
     } catch { /* ignore */ }
