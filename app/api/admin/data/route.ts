@@ -32,6 +32,7 @@ const urlOk = (v: unknown) => { const u = String(v ?? "").trim();
   return u.length <= 2000 && /^https:\/\/[^\s"'<>]+$/i.test(u); };
 const idOk = (v: unknown) => /^[A-Za-z0-9_-]{1,64}$/.test(String(v ?? ""));
 function clean(action: string, pl: any): any | string {
+  if (action === "listOrders") return {};
   if (!pl || typeof pl !== "object") return "بيانات غير صحيحة";
   switch (action) {
     case "saveSettings": {

@@ -165,7 +165,7 @@ const normOrder = (o: Order): Order => ({ ...o, subtotal: money(o.subtotal), del
       .map((a) => ({ name: a.name, price: money(a.price) })) })) });
 export async function getOrders(): Promise<Order[]> {
   if (!supabaseConfigured) return local<Order[]>("orders", []).map(normOrder);
-  const d = await api("listOrders");
+  const d = await api("listOrders", {});
   return ((d.data ?? []) as Order[]).map(normOrder);
 }
 export async function getOrder(id: string): Promise<Order | null> {
